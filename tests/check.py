@@ -11,6 +11,11 @@ with ZipFile("build/HAmini.ipa") as archive:
     assert b"standbySchedule" in archive.read(root+"HAmini")
     assert info["MinimumOSVersion"]=="5.0"
     b=archive.read(root+"HAmini")
+    for marker in (b"temperature_unit", b"sbStats", b"humidity"):
+        assert marker in b, marker
+    for marker in (b"SecItemAdd", b"SecItemUpdate", b"SecItemCopyMatching", b"SecItemDelete",
+                   b"kSecAttrAccessibleWhenUnlockedThisDeviceOnly", b"grant_type=refresh_token"):
+        assert marker in b, marker
     strings=json.loads(archive.read(root+"local.json"))
     primary=strings["_meta"]["primary"]
     assert set(strings)=={"_meta",primary,"en"}

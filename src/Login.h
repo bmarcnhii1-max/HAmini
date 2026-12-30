@@ -24,7 +24,23 @@ static NSString *field(NSURL *url,NSString *name){
  }
  return result;
 }
+static NSMutableDictionary *sessionQuery(void){
+ return [@{(__bridge id)kSecClass:(__bridge id)kSecClassGenericPassword,
+           (__bridge id)kSecAttrService:NSBundle.mainBundle.bundleIdentifier,
+           (__bridge id)kSecAttrAccount:@"session.v1"} mutableCopy];
+}
+static BOOL forgetSession(void){
+ OSStatus status=SecItemDelete((__bridge CFDictionaryRef)sessionQuery());
+ return status==errSecSuccess||status==errSecItemNotFound;
+}
+static BOOL validSecret(id s){
+ return [s isKindOfClass:NSString.class]&&[s length]&&
+  [s rangeOfCharacterFromSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].location==NSNotFound;
+}
 @interface Login : UIViewController <YKWebViewDelegate,NSURLConnectionDataDelegate,UITextFieldDelegate,UIAlertViewDelegate>
+@property(nonatomic,copy) NSString *refresh;
+@property(nonatomic,strong) NSDate *expires;
+@property(nonatomic) BOOL active,renewed,offline,invalid;
 @property(nonatomic,strong) UITextField *address,*secret;
 @property(nonatomic,strong) YKWebView *page;
 @property(nonatomic,strong) NSURLConnection *request;
@@ -37,6 +53,36 @@ static NSString *field(NSURL *url,NSString *name){
 @end
 
 @implementation Login
+-(BOOL)saveSession{
+ NSString *secret=self.refresh?:self.bearer;
+ if(!validSecret(secret)||![originFor(self.origin) isEqual:self.origin])return NO;
+ NSData *data=[NSJSONSerialization dataWithJSONObject:@{@"origin":self.origin,@"secret":secret,@"mode":self.refresh?@"oauth":@"token"} options:0 error:NULL];
+ if(!data)return NO;
+ NSMutableDictionary *query=sessionQuery();
+ NSDictionary *attrs=@{(__bridge id)kSecValueData:data,
+   (__bridge id)kSecAttrAccessible:(__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly};
+ OSStatus result=SecItemUpdate((__bridge CFDictionaryRef)query,(__bridge CFDictionaryRef)attrs);
+ if(result==errSecItemNotFound){
+  [query addEntriesFromDictionary:attrs];
+  result=SecItemAdd((__bridge CFDictionaryRef)query,NULL);
+ }
+ return result==errSecSuccess;
+}
+-(BOOL)restoreSession{
+ NSMutableDictionary *query=sessionQuery();
+ [query setObject:@YES forKey:(__bridge id)kSecReturnData];
+ CFTypeRef result=NULL;
+ if(SecItemCopyMatching((__bridge CFDictionaryRef)query,&result)!=errSecSuccess||!result)return NO;
+ NSData *data=CFBridgingRelease(result);
+ id record=[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+ if(![record isKindOfClass:NSDictionary.class])return NO;
+ id origin=[record objectForKey:@"origin"],secret=[record objectForKey:@"secret"],mode=[record objectForKey:@"mode"];
+ if(![origin isKindOfClass:NSString.class]||![originFor(origin) isEqual:origin]||!validSecret(secret))return NO;
+ if([mode isEqual:@"oauth"])self.refresh=secret;
+ else if([mode isEqual:@"token"])self.bearer=secret;
+ else return NO;
+ self.origin=origin;self.active=YES;return YES;
+}
 -(BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)o{
  return UI_USER_INTERFACE_IDIOM()==UIUserInterfaceIdiomPad?UIInterfaceOrientationIsLandscape(o):o==UIInterfaceOrientationPortrait;
 }
@@ -80,12 +126,15 @@ static NSString *field(NSURL *url,NSString *name){
   [closing stopLoading];[closing removeFromSuperview];
  });
  [self.request cancel];self.request=nil;self.bytes=nil;
- self.nonce=nil;self.bearer=nil;self.secret.text=@"";
+ self.nonce=nil;self.bearer=nil;self.refresh=nil;self.secret.text=@"";
+ self.expires=nil;self.command=nil;self.active=NO;
  self.address.enabled=YES;self.secret.enabled=YES;
 }
 -(void)fail{
- if(self.updated){
+ if(self.active||self.updated){
   [self.request cancel];self.request=nil;self.bytes=nil;self.command=nil;
+  if(self.offline)return;
+  self.offline=YES;
   [[[UIAlertView alloc]initWithTitle:word(@"loginError") message:self.origin delegate:nil cancelButtonTitle:word(@"ok") otherButtonTitles:nil] show];
   return;
  }
@@ -145,9 +194,14 @@ static NSString *field(NSURL *url,NSString *name){
 -(void)yokoViewFailed:(YKWebView*)view{if(view==self.page)[self fail];}
 -(void)yokoView:(YKWebView*)view receivedMessage:(NSString*)message fromURL:(NSURL*)url{}
 -(void)fetch:(NSString*)form{
- if(self.request)return;
+ if(self.request||self.invalid)return;
+ if(!form&&self.refresh&&(!self.bearer||(self.expires&&self.expires.timeIntervalSinceNow<45))){
+  self.bearer=nil;self.renewed=YES;
+  form=[NSString stringWithFormat:@"grant_type=refresh_token&client_id=%@&refresh_token=%@",encodeField(self.origin),encodeField(self.refresh)];
+ }
+ if(!form&&!self.bearer){[self fail];return;}
  NSString *path=form?@"/auth/token":@"/api/states";
- if(self.command)path=[NSString stringWithFormat:@"/api/services/%@/%@",self.command.kind,[self.command.value isEqual:@"on"]?@"turn_off":@"turn_on"];
+ if(!form&&self.command)path=[NSString stringWithFormat:@"/api/services/%@/%@",self.command.kind,[self.command.value isEqual:@"on"]?@"turn_off":@"turn_on"];
  NSURL *url=[NSURL URLWithString:path relativeToURL:[NSURL URLWithString:self.origin]];
  NSMutableURLRequest *r=[NSMutableURLRequest requestWithURL:url.absoluteURL cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25];
  r.HTTPShouldHandleCookies=NO;
@@ -155,7 +209,7 @@ static NSString *field(NSURL *url,NSString *name){
   r.HTTPMethod=@"POST";r.HTTPBody=[form dataUsingEncoding:NSUTF8StringEncoding];
   [r setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];
  }else [r setValue:[@"Bearer " stringByAppendingString:self.bearer] forHTTPHeaderField:@"Authorization"];
- if(self.command){
+ if(!form&&self.command){
   r.HTTPMethod=@"POST";
   [r setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
   r.HTTPBody=[NSJSONSerialization dataWithJSONObject:@{@"entity_id":self.command.ident} options:0 error:NULL];
@@ -165,11 +219,20 @@ static NSString *field(NSURL *url,NSString *name){
  if(self.request)[self.request start];else [self fail];
 }
 -(NSURLRequest*)connection:(NSURLConnection*)c willSendRequest:(NSURLRequest*)r redirectResponse:(NSURLResponse*)response{
+ if(c!=self.request)return nil;
  if(response){[self fail];return nil;}return r;
 }
 -(NSCachedURLResponse*)connection:(NSURLConnection*)c willCacheResponse:(NSCachedURLResponse*)r{return nil;}
 -(void)connection:(NSURLConnection*)c didReceiveResponse:(NSURLResponse*)r{
- if(c==self.request&&[(NSHTTPURLResponse*)r statusCode]!=200)[self fail];
+ if(c!=self.request)return;
+ NSInteger status=[(NSHTTPURLResponse*)r statusCode];
+ if(status==200)return;
+ if(status==401&&self.bearer&&self.refresh&&!self.renewed&&!self.command){
+  [c cancel];self.request=nil;self.bytes=nil;self.bearer=nil;
+  [self fetch:nil];return;
+ }
+ if(self.active&&((status==401&&!self.command)||(!self.bearer&&status==400)))self.invalid=YES;
+ [self fail];
 }
 -(void)connection:(NSURLConnection*)c didReceiveData:(NSData*)data{
  if(c!=self.request)return;
@@ -183,7 +246,16 @@ static NSString *field(NSURL *url,NSString *name){
  self.request=nil;self.bytes=nil;
  if(!self.bearer&&[json isKindOfClass:NSDictionary.class]){
   id token=[json objectForKey:@"access_token"];
-  if([token isKindOfClass:NSString.class]&&[token length]){
+  if(validSecret(token)){
+   id refresh=[json objectForKey:@"refresh_token"];
+   if(validSecret(refresh)){
+    self.refresh=refresh;
+    if(self.active&&![self saveSession]){[self fail];return;}
+   }
+   if(!self.refresh){[self fail];return;}
+   id ttl=[json objectForKey:@"expires_in"];
+   self.expires=[NSDate dateWithTimeIntervalSinceNow:[ttl isKindOfClass:NSNumber.class]?MAX(60,[ttl doubleValue]):1800];
+   if(self.command&&(!self.updated||-self.updated.timeIntervalSinceNow>=15))self.command=nil;
    self.bearer=token;[self fetch:nil];return;
   }
  }else if(self.bearer&&[json isKindOfClass:NSArray.class]){
@@ -203,10 +275,19 @@ static NSString *field(NSURL *url,NSString *name){
    Device *d=[Device new];d.ident=ident;d.kind=[parts objectAtIndex:0];
    d.nameKey=name;d.roomKey=ident;d.value=value;
    d.detail=[unit isKindOfClass:NSString.class]?unit:@"";
+   if([d.kind isEqual:@"weather"]&&![value isEqual:@"unavailable"]&&![value isEqual:@"unknown"]){
+    id temp=[attr objectForKey:@"temperature"],scale=[attr objectForKey:@"temperature_unit"],humidity=[attr objectForKey:@"humidity"];
+    NSMutableArray *parts=[NSMutableArray array];
+    if([temp isKindOfClass:NSNumber.class]&&[scale isKindOfClass:NSString.class])
+     [parts addObject:[NSString stringWithFormat:@"%@ %@",temp,scale]];
+    if([humidity isKindOfClass:NSNumber.class])[parts addObject:[NSString stringWithFormat:@"%@ %%",humidity]];
+    d.detail=[parts componentsJoinedByString:@" · "];
+   }
    d.toggleable=canSwitch(d.kind.UTF8String,d.value.UTF8String,0);
    [rows addObject:d];
   }
   self.updated=[NSDate date];
+  self.renewed=NO;self.offline=NO;
   if(self.loaded)self.loaded(rows);
   return;
  }

@@ -141,6 +141,7 @@ static NSArray *schedule(void){
 @property(nonatomic,strong) UITabBarController *tabs;
 @property(nonatomic,strong) UIView *standby;
 @property(nonatomic,strong) UILabel *sbTime,*sbDate,*sbWeather,*sbBattery;
+@property(nonatomic,strong) NSMutableArray *sbStats;
 @property(nonatomic,strong) NSTimer *idleTimer,*clockTimer;
 @property(nonatomic) CGFloat beforeBrightness;
 @property(nonatomic,strong) NSDate *sleepStart;
@@ -193,6 +194,12 @@ static NSArray *schedule(void){
  self.sbTime=[self nightLabel:CGRectZero size:180 color:col(0xd2e4dc)];
  self.sbDate=[self nightLabel:CGRectZero size:36 color:col(0x95b0a5)];
  self.sbWeather=[self nightLabel:CGRectZero size:40 color:col(0xa4d8c6)];
+ self.sbWeather.adjustsFontSizeToFitWidth=YES;
+ self.sbStats=[NSMutableArray array];
+ for(int i=0;i<4;i++){
+  UILabel *stat=[self nightLabel:CGRectZero size:24 color:col(0xc5dbd2)];
+  stat.numberOfLines=2;[self.sbStats addObject:stat];
+ }
  self.wakeHint=[self nightLabel:CGRectZero size:18 color:col(0x789189)];
  [self.view addSubview:self.standby];
 }
@@ -208,6 +215,7 @@ static NSArray *schedule(void){
  self.sbTime.frame=CGRectMake(42,h*.15,w,210);
  self.sbDate.frame=CGRectMake(42,h*.15+220,w,52);
  self.sbWeather.frame=CGRectMake(42,h*.64,w,60);
+ for(int i=0;i<4;i++)[[self.sbStats objectAtIndex:i] setFrame:CGRectMake(42+i*w/4,h*.76,w/4-6,72)];
  self.wakeHint.frame=CGRectMake(42,h-73,w,36);
  self.wakeHint.text=word(@"tapToWake");
  self.beforeBrightness=[UIScreen mainScreen].brightness;
@@ -256,14 +264,40 @@ static NSArray *schedule(void){
  if(dev.batteryLevel>=0) pct=(int)(dev.batteryLevel*100+0.5);
  NSString *state=dev.batteryState==UIDeviceBatteryStateCharging?word(@"charging"):dev.batteryState==UIDeviceBatteryStateFull?word(@"charged"):@"";
  self.sbBattery.text=pct<0?@"iPad —":[NSString stringWithFormat:@"iPad %d%% %@",pct,state];
- if(self.session){self.sbWeather.text=@"";return;}
+ if(self.standby.hidden)return;
+ for(UILabel *stat in self.sbStats)stat.text=@"";
+ self.sbWeather.text=@"";
+ if(self.session){
+  if(self.session.offline||!self.session.updated||-self.session.updated.timeIntervalSinceNow>45){
+   self.sbWeather.text=word(@"noData");return;
+  }
+  NSArray *ids=favorites();
+  NSMutableDictionary *byID=[NSMutableDictionary dictionary];
+  Device *weather=nil;
+  for(Device *item in self.devices){
+   if([item.value isEqual:@"unknown"]||[item.value isEqual:@"unavailable"])continue;
+   if([item.kind isEqual:@"weather"]){
+    if(!weather||[ids containsObject:item.ident])weather=item;
+   }else [byID setObject:item forKey:item.ident];
+  }
+  if(weather)self.sbWeather.text=[self displayValue:weather];
+  int i=0;
+  for(NSString *ident in ids){
+   Device *item=[byID objectForKey:ident];
+   if(!item)continue;
+   UILabel *stat=[self.sbStats objectAtIndex:i++];
+   stat.text=[NSString stringWithFormat:@"%@\n%@",item.nameKey,[self displayValue:item]];
+   if(i==4)break;
+  }
+  return;
+ }
  for(Device *d in self.devices)
   if([d.ident isEqualToString:@"sensor.temp"])
     self.sbWeather.text=[NSString stringWithFormat:@"DEMO  ·  %@ %@ °C · %@",word(@"indoor"),d.value,d.detail];
 }
 -(void)clockTick{
  [self updateClock];
- if(self.session&&!self.presentedViewController&&!self.alertOpen&&!self.session.request&&self.tabs.selectedIndex==0&&
+ if(self.session&&!self.presentedViewController&&!self.alertOpen&&!self.session.request&&(self.tabs.selectedIndex==0||(self.standby&&!self.standby.hidden))&&
     (!self.lastAttempt||self.lastAttempt.timeIntervalSinceNow < -10)){
   self.lastAttempt=[NSDate date];
   [self.session fetch:nil];
@@ -526,6 +560,10 @@ static NSArray *schedule(void){
  [self rebuildTabs];
 }
 -(void)resetOnboarding{
+ if(self.session.active&&!forgetSession()){
+  [[[UIAlertView alloc]initWithTitle:@"Keychain" message:word(@"storageError") delegate:nil cancelButtonTitle:word(@"ok") otherButtonTitles:nil] show];return;
+ }
+ [prefs() removeObjectForKey:@"liveLogin"];
  [self.session clear];self.session.loaded=nil;self.session=nil;liveKey=nil;
  self.devices=demoDevices();
  [prefs() setBool:NO forKey:@"onboarded"];
@@ -560,8 +598,18 @@ static NSArray *schedule(void){
  self.view.backgroundColor=cBg();
  NSData *data=[NSData dataWithContentsOfFile:[[NSBundle mainBundle] pathForResource:@"local" ofType:@"json"]];
  WORDS=[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
- if([prefs() boolForKey:@"liveLogin"])[prefs() setBool:NO forKey:@"onboarded"];
  self.devices=demoDevices();
+ if([prefs() boolForKey:@"liveLogin"]){
+  Login *client=[Login new];
+  if([prefs() boolForKey:@"savedLogin"]&&[client restoreSession]){
+   self.session=client;self.devices=[NSMutableArray array];
+   liveKey=[@"favorites:" stringByAppendingString:client.origin];
+   __weak Root *root=self;
+   client.loaded=^(NSMutableArray *rows){
+    root.devices=rows;[root.table reloadData];[root refreshHome];
+   };
+  }else [prefs() setBool:NO forKey:@"onboarded"];
+ }
  if(hasStandby()) [[UIDevice currentDevice] setBatteryMonitoringEnabled:YES];
  self.timeFmt=[self makeFmt:@"HH:mm" locale:@"en_US_POSIX"];
  NSDictionary *meta=[WORDS objectForKey:@"_meta"];
@@ -710,6 +758,12 @@ static NSArray *schedule(void){
  [self render];
 }
 -(void)finish{
+ if(self.root.session){
+  BOOL saved=[self.root.session saveSession];
+  self.root.session.active=saved;
+  if(!saved)[[[UIAlertView alloc]initWithTitle:@"Keychain" message:word(@"storageError") delegate:nil cancelButtonTitle:word(@"ok") otherButtonTitles:nil] show];
+  [prefs() setBool:saved forKey:@"savedLogin"];
+ }
  [prefs() setBool:self.root.session!=nil forKey:@"liveLogin"];
  [prefs() setBool:YES forKey:@"onboarded"];
  [prefs() synchronize];

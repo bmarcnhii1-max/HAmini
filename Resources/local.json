@@ -1,6 +1,7 @@
 {
  "_meta": {"primary": "ru", "dateLocale": "ru_RU"},
  "ru": {
+  "noData":"Нет свежих данных","storageError":"Не удалось изменить сохранённый вход. Проверьте доступ к связке ключей.",
   "retryState":"Обновляю данные. Повторите команду после обновления.",
   "passwordLogin":"Войти через Yoko","loginError":"Ошибка входа или сети","snapshot":"Снимок состояний",
   "dayLevel":"Яркость днём","nightLevel":"Яркость ночью","dayStart":"Начало дня","nightStart":"Начало ночи","delay":"Бездействие (сек.)","panel":"Не блокировать экран","different":"Укажите разное время для дня и ночи",
@@ -22,6 +23,7 @@
   "room_living": "Гостиная", "room_kitchen": "Кухня", "room_hall": "Прихожая"
  },
  "en": {
+  "noData":"No recent data","storageError":"Could not update the saved login. Check Keychain access.",
   "retryState":"Refreshing states. Retry after the update.",
   "passwordLogin":"Sign in via Yoko","loginError":"Login or network error","snapshot":"State snapshot",
   "dayLevel":"Day brightness","nightLevel":"Night brightness","dayStart":"Day starts","nightStart":"Night starts","delay":"Idle time (sec)","panel":"Keep display awake","different":"Day and night must start at different times",
