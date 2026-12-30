@@ -8,6 +8,12 @@ with ZipFile("build/HAmini.ipa") as archive:
     assert sorted(info["UIDeviceFamily"])==[1,2]
     assert info["MinimumOSVersion"]=="5.0"
     b=archive.read(root+"HAmini")
+    strings=json.loads(archive.read(root+"local.json"))
+    primary=strings["_meta"]["primary"]
+    assert set(strings)=={"_meta",primary,"en"}
+    assert strings[primary].keys()==strings["en"].keys()
+    assert b"setImage:" in b, "no tab images"
+    assert b"SecItemDelete" not in b and b"SecItemAdd" not in b, "offline build accesses credentials"
     assert struct.unpack_from("<III",b)==(0xfeedface,12,9)
     cursor=28
     cmds={}

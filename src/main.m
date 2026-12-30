@@ -1,43 +1,582 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <Security/Security.h>
 #import "Core.h"
 
-static NSUserDefaults *prefs(void){return NSUserDefaults.standardUserDefaults;}
-static NSString *word(NSString *key){
- static NSDictionary *words;
- if(!words){
-  NSData *d=[NSData dataWithContentsOfFile:[[NSBundle mainBundle] pathForResource:@"local" ofType:@"json"]];
-  words=[NSJSONSerialization JSONObjectWithData:d options:0 error:NULL];
- }
- return [words objectForKey:key]?:key;
+static NSDictionary *WORDS;
+static NSUserDefaults *prefs(void){return [NSUserDefaults standardUserDefaults];}
+static NSString *langCode(void){
+ NSString *l=[[prefs() objectForKey:@"language"] copy];
+ if(l) return l;
+ NSDictionary *meta=[WORDS objectForKey:@"_meta"];
+ return [meta objectForKey:@"primary"]?:@"en";
 }
-@interface Panel:UIViewController
+static NSString *word(NSString *key){
+ NSDictionary *t=[WORDS objectForKey:langCode()];
+ NSString *v=[t objectForKey:key];
+ if(v) return v;
+ NSDictionary *en=[WORDS objectForKey:@"en"];
+ v=[en objectForKey:key];
+ return v?:key;
+}
+static BOOL darkTheme(void){return [[prefs() objectForKey:@"theme"] integerValue]==1;}
+static UIColor *col(NSInteger hex){return [UIColor colorWithRed:((hex>>16)&255)/255.0 green:((hex>>8)&255)/255.0 blue:(hex&255)/255.0 alpha:1.0];}
+static UIColor *cBg(void){return darkTheme()?col(0x101a18):col(0xf3f6f3);}
+static UIColor *cCard(void){return darkTheme()?col(0x1e2b28):col(0xffffff);}
+static UIColor *cInk(void){return darkTheme()?col(0xeef7f3):col(0x193b32);}
+static UIColor *cMuted(void){return darkTheme()?col(0xadc1b9):col(0x526a61);}
+static UIColor *cAccent(void){return darkTheme()?col(0x9de1c6):col(0x13634d);}
+static UIColor *cStroke(void){return darkTheme()?col(0x344940):col(0xd8e3db);}
+
+static UIImage *tabIcon(int index){
+ static UIImage *icons[3];
+ if(icons[index]) return icons[index];
+ UIGraphicsBeginImageContextWithOptions(CGSizeMake(30,30),NO,0);
+ [[UIColor whiteColor] setFill];
+ UIBezierPath *path=[UIBezierPath bezierPath];
+ if(index==0){
+  CGPoint points[]={{1,14},{15,2},{29,14},{26,17},{25,16},{25,27},{18,27},{18,18},{12,18},{12,27},{5,27},{5,16},{4,17}};
+  [path moveToPoint:points[0]];
+  for(int i=1;i<13;i++) [path addLineToPoint:points[i]];
+  [path closePath];
+ }else if(index==1){
+  for(int i=0;i<4;i++)
+   [path appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(3+13*(i%2),3+13*(i/2),11,11) cornerRadius:2]];
+ }else{
+  for(int i=0;i<8;i++){
+   UIBezierPath *tooth=[UIBezierPath bezierPathWithRoundedRect:CGRectMake(-3,-14,6,6) cornerRadius:1];
+   [tooth applyTransform:CGAffineTransformRotate(CGAffineTransformMakeTranslation(15,15),i*M_PI/4)];
+   [tooth fill];
+  }
+  [path appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(4,4,22,22)]];
+  [path appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(10,10,10,10)]];
+  path.usesEvenOddFillRule=YES;
+ }
+ [path fill];
+ icons[index]=UIGraphicsGetImageFromCurrentImageContext();
+ UIGraphicsEndImageContext();
+ return icons[index];
+}
+
+@interface Device : NSObject
+@property(nonatomic,copy) NSString *ident,*nameKey,*roomKey,*kind,*value,*detail;
+@property(nonatomic) BOOL toggleable;
 @end
-@implementation Panel
+@implementation Device
+@end
+
+static NSMutableArray *demoDevices(void){
+ NSMutableArray *a=[NSMutableArray array];
+ struct {const char *i,*n,*r,*k,*v,*d; int t;} rows[]={
+  {"light.lamp","dev_lamp","room_living","light","on","12 W",1},
+  {"switch.socket","dev_socket","room_kitchen","switch","off","0 W",1},
+  {"sensor.temp","dev_temp","room_living","sensor","21.4","45 %",0},
+  {"binary_sensor.door","dev_door","room_hall","sensor","closed","",0},
+  {"fan.room","dev_fan","room_living","fan","on","",1},
+  {"light.strip","dev_strip","room_kitchen","light","off","0 W",1},
+ };
+ for(int i=0;i<6;i++){
+  Device *d=[[Device alloc] init];
+  d.ident=[NSString stringWithUTF8String:rows[i].i];
+  d.nameKey=[NSString stringWithUTF8String:rows[i].n];
+  d.roomKey=[NSString stringWithUTF8String:rows[i].r];
+  d.kind=[NSString stringWithUTF8String:rows[i].k];
+  d.value=[NSString stringWithUTF8String:rows[i].v];
+  d.detail=[NSString stringWithUTF8String:rows[i].d];
+  d.toggleable=rows[i].t;
+  NSDictionary *saved=[[prefs() objectForKey:@"demoStates"] objectForKey:d.ident];
+  if(saved){ d.value=[saved objectForKey:@"value"]; d.detail=[saved objectForKey:@"detail"]; }
+  [a addObject:d];
+ }
+ return a;
+}
+static void saveDemoState(Device *d){
+ NSMutableDictionary *all=[[prefs() objectForKey:@"demoStates"] mutableCopy];
+ if(!all) all=[NSMutableDictionary dictionary];
+ [all setObject:[NSDictionary dictionaryWithObjectsAndKeys:d.value,@"value",d.detail,@"detail",nil] forKey:d.ident];
+ [prefs() setObject:all forKey:@"demoStates"];
+ [prefs() synchronize];
+}
+static NSMutableArray *favorites(void){
+ NSArray *f=[prefs() objectForKey:@"favorites"];
+ if(f) return [f mutableCopy];
+ NSMutableArray *ids=[NSMutableArray array];
+ for(Device *d in demoDevices()) [ids addObject:d.ident];
+ return ids;
+}
+static void saveFavorites(NSMutableArray *f){[prefs() setObject:f forKey:@"favorites"];[prefs() synchronize];}
+
+static UILabel *makeLabel(UIView *parent,CGRect frame,NSString *text,CGFloat size,UIColor *color){
+ UILabel *l=[[UILabel alloc] initWithFrame:frame];
+ l.text=text; l.font=[UIFont systemFontOfSize:size]; l.textColor=color; l.backgroundColor=[UIColor clearColor];
+ l.adjustsFontSizeToFitWidth=YES; l.minimumFontSize=size*0.6;
+ [parent addSubview:l];
+ return l;
+}
+
+@interface StandbyView : UIView
+@property(nonatomic,copy) NSString *bigTime,*bigDate,*weather;
+@end
+@implementation StandbyView
+-(void)drawRect:(CGRect)r{
+ [col(0x050909) setFill]; UIRectFill(r);
+}
+@end
+
+@class Root;
+@interface Onboard : UIViewController
+@property(nonatomic,weak) Root *root;
+@property(nonatomic) int step;
+@end
+@interface Root : UIViewController <UITableViewDelegate,UITableViewDataSource,UISearchBarDelegate>
+@property(nonatomic,strong) UIWindow *window;
+@property(nonatomic,strong) UITabBarController *tabs;
+@property(nonatomic,strong) UIView *standby;
+@property(nonatomic,strong) UILabel *sbTime,*sbDate,*sbWeather,*sbBattery;
+@property(nonatomic,strong) NSTimer *idleTimer,*clockTimer;
+@property(nonatomic) CGFloat beforeBrightness;
+@property(nonatomic,strong) NSDateFormatter *timeFmt,*dateFmt;
+@property(nonatomic,strong) NSMutableArray *devices;
+@property(nonatomic,strong) UITableView *table;
+@property(nonatomic,strong) UISearchBar *search;
+@property(nonatomic,copy) NSString *filter;
+@end
+
+@implementation Root
 -(BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)o{
  return UI_USER_INTERFACE_IDIOM()==UIUserInterfaceIdiomPad?UIInterfaceOrientationIsLandscape(o):o==UIInterfaceOrientationPortrait;
 }
+-(NSDateFormatter*)makeFmt:(NSString*)f locale:(NSString*)loc{
+ NSDateFormatter *df=[[NSDateFormatter alloc] init];
+ [df setLocale:[[NSLocale alloc] initWithLocaleIdentifier:loc]];
+ [df setDateFormat:f];
+ return df;
+}
+-(UILabel*)nightLabel:(CGRect)f size:(CGFloat)s color:(UIColor*)c{
+ UILabel *l=makeLabel(self.standby,f,@"",s,c);
+ l.textAlignment=NSTextAlignmentCenter;
+ return l;
+}
+-(void)buildStandby{
+ self.standby=[[UIView alloc] initWithFrame:self.view.bounds];
+ self.standby.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+ self.standby.backgroundColor=[UIColor blackColor];
+ self.standby.hidden=YES;
+ UIButton *b=[UIButton buttonWithType:UIButtonTypeCustom];
+ b.frame=self.standby.bounds; b.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+ [b addTarget:self action:@selector(wake) forControlEvents:UIControlEventTouchUpInside];
+ [self.standby addSubview:b];
+ self.sbBattery=[self nightLabel:CGRectMake(20,16,280,30) size:16 color:col(0x95b0a5)];
+ self.sbBattery.textAlignment=NSTextAlignmentLeft;
+ self.sbTime=[self nightLabel:CGRectMake(20,120,280,110) size:84 color:col(0xd2e4dc)];
+ self.sbTime.font=[UIFont systemFontOfSize:84];
+ self.sbDate=[self nightLabel:CGRectMake(20,240,280,40) size:26 color:col(0x95b0a5)];
+ self.sbWeather=[self nightLabel:CGRectMake(20,310,280,40) size:22 color:col(0xa4d8c6)];
+ makeLabel(self.standby,CGRectMake(20,420,280,30),word(@"tapToWake"),14,col(0x789189)).textAlignment=NSTextAlignmentCenter;
+ [self.view addSubview:self.standby];
+}
+-(void)showStandby:(id)sender{
+ if(self.standby&&!self.standby.hidden) return;
+ if(self.presentedViewController) return;
+ self.beforeBrightness=[UIScreen mainScreen].brightness;
+ [self updateClock];
+ self.standby.hidden=NO;
+ [UIScreen mainScreen].brightness=self.beforeBrightness<0.18?self.beforeBrightness:0.18;
+ [self.standby.superview bringSubviewToFront:self.standby];
+}
+-(void)wake{
+ if(!self.standby||self.standby.hidden) return;
+ self.standby.hidden=YES;
+ [UIScreen mainScreen].brightness=self.beforeBrightness;
+ [self armIdle];
+}
+-(void)armIdle{
+ [self.idleTimer invalidate]; self.idleTimer=nil;
+ if(self.standby.hidden)
+  self.idleTimer=[NSTimer scheduledTimerWithTimeInterval:60 target:self selector:@selector(showStandby:) userInfo:nil repeats:NO];
+}
+-(void)onTouch{
+ if(self.standby.hidden) [self armIdle];
+}
+-(void)updateClock{
+ NSDate *now=[NSDate date];
+ self.timeFmt.timeZone=[NSTimeZone localTimeZone];
+ self.dateFmt.timeZone=[NSTimeZone localTimeZone];
+ NSString *t=[self.timeFmt stringFromDate:now];
+ NSString *d=[self.dateFmt stringFromDate:now];
+ self.sbTime.text=t; self.sbDate.text=d;
+ UIButton *clockBtn=(UIButton*)[self.view viewWithTag:9001];
+ if(clockBtn) [clockBtn setTitle:t forState:UIControlStateNormal];
+ UIDevice *dev=[UIDevice currentDevice];
+ int pct=-1;
+ if(dev.batteryMonitoringEnabled||YES) pct=(int)(dev.batteryLevel*100+0.5);
+ NSString *state=dev.batteryState==UIDeviceBatteryStateCharging?word(@"charging"):dev.batteryState==UIDeviceBatteryStateFull?word(@"charged"):@"";
+ self.sbBattery.text=pct<0?@"iPad —":[NSString stringWithFormat:@"iPad %d%% %@",pct,state];
+ for(Device *d in self.devices)
+  if([d.ident isEqualToString:@"sensor.temp"])
+   self.sbWeather.text=[NSString stringWithFormat:@"%@ %@ · %@",word(@"indoor"),d.value,d.detail];
+}
+-(void)clockTick{
+ [self updateClock];
+}
+-(UIViewController*)homeView{
+ UIViewController *vc=[[UIViewController alloc] init];
+ vc.title=word(@"home");
+ vc.view.backgroundColor=cBg();
+ CGRect bounds=vc.view.bounds;
+ UILabel *title=makeLabel(vc.view,CGRectMake(16,14,180,34),@"HAmini",26,cInk());
+ title.font=[UIFont boldSystemFontOfSize:26];
+ makeLabel(vc.view,CGRectMake(122,24,60,20),@"DEMO",12,cAccent());
+ UIButton *clock=[UIButton buttonWithType:UIButtonTypeCustom];
+ clock.frame=CGRectMake(bounds.size.width-110,10,94,44);
+ [clock setTitle:@"--:--" forState:UIControlStateNormal];
+ [clock setTitleColor:cAccent() forState:UIControlStateNormal];
+ clock.titleLabel.font=[UIFont boldSystemFontOfSize:22];
+ clock.tag=9001;
+ [clock addTarget:self action:@selector(showStandby:) forControlEvents:UIControlEventTouchUpInside];
+ [vc.view addSubview:clock];
+ makeLabel(vc.view,CGRectMake(16,50,220,24),[NSString stringWithFormat:@"%@ 5.8 °C",word(@"outdoor")],16,cMuted());
+ UIScrollView *scroll=[[UIScrollView alloc] initWithFrame:CGRectMake(0,86,bounds.size.width,bounds.size.height-86)];
+ scroll.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+ [vc.view addSubview:scroll];
+ int cols=columns((int)bounds.size.width);
+ CGFloat margin=12,gap=10;
+ CGFloat tw=(bounds.size.width-margin*2-gap*(cols-1))/cols;
+ CGFloat th=112;
+ NSMutableArray *favs=favorites();
+ int idx=0;
+ for(Device *d in self.devices){
+  if(![favs containsObject:d.ident]) continue;
+  int row=idx/cols, c=idx%cols; idx++;
+  UIButton *tile=[UIButton buttonWithType:UIButtonTypeCustom];
+  tile.frame=CGRectMake(margin+c*(tw+gap),12+row*(th+10),tw,th);
+  tile.backgroundColor=[d.value isEqualToString:@"on"]?col(0x164b40):cCard();
+  tile.layer.cornerRadius=16; tile.layer.borderWidth=1; tile.layer.borderColor=[cStroke() CGColor];
+  tile.tag=1000+ (int)[self.devices indexOfObject:d];
+  [tile addTarget:self action:@selector(tileTap:) forControlEvents:UIControlEventTouchUpInside];
+  UIView *dot=[[UIView alloc] initWithFrame:CGRectMake(14,14,34,34)];
+  dot.layer.cornerRadius=17;
+  dot.backgroundColor=[d.value isEqualToString:@"on"]?col(0xf2c94c):cAccent();
+  [tile addSubview:dot];
+  UILabel *nm=makeLabel(tile,CGRectMake(14,56,tw-24,26),word(d.nameKey),17,[d.value isEqualToString:@"on"]?[UIColor whiteColor]:cInk());
+  nm.font=[UIFont boldSystemFontOfSize:17];
+  NSString *val=[self displayValue:d];
+  makeLabel(tile,CGRectMake(14,84,tw-24,22),val,15,[d.value isEqualToString:@"on"]?col(0xb9f5df):cMuted());
+  [scroll addSubview:tile];
+ }
+ scroll.contentSize=CGSizeMake(bounds.size.width,12+((idx+cols-1)/cols)*(th+10)+8);
+ return vc;
+}
+-(NSString*)displayValue:(Device*)d{
+ if([d.kind isEqualToString:@"sensor"]){
+  if([d.ident isEqualToString:@"sensor.temp"]) return [NSString stringWithFormat:@"%@ °C · %@",d.value,d.detail];
+  return [d.value isEqualToString:@"closed"]?word(@"closed"):d.value;
+ }
+ NSString *base=[d.value isEqualToString:@"on"]?word(@"on"):word(@"off");
+ if(d.detail.length&&![d.detail isEqualToString:@"0 W"]) return [base stringByAppendingFormat:@" · %@",d.detail];
+ if(d.detail.length) return [base stringByAppendingFormat:@" · %@",d.detail];
+ return base;
+}
+-(void)tileTap:(UIButton*)b{
+ int i=(int)b.tag-1000;
+ if(i<0||i>=(int)self.devices.count) return;
+ Device *d=[self.devices objectAtIndex:i];
+ if(!d.toggleable){
+  UIAlertView *a=[[UIAlertView alloc] initWithTitle:word(d.nameKey) message:[self displayValue:d] delegate:nil cancelButtonTitle:word(@"ok") otherButtonTitles:nil];
+  [a show];
+  return;
+ }
+ BOOL on=[d.value isEqualToString:@"on"];
+ NSString *title=[NSString stringWithFormat:@"%@ %@",on?word(@"turnOff"):word(@"turnOn"),word(d.nameKey)];
+ UIAlertView *a=[[UIAlertView alloc] initWithTitle:title message:nil delegate:self cancelButtonTitle:word(@"cancel") otherButtonTitles:word(@"confirm"),nil];
+ a.tag=2000+i;
+ [a show];
+}
+-(void)alertView:(UIAlertView*)a clickedButtonAtIndex:(NSInteger)idx{
+ if(idx==1&&a.tag>=2000){
+  int i=(int)a.tag-2000;
+  Device *d=[self.devices objectAtIndex:i];
+  BOOL on=[d.value isEqualToString:@"on"];
+  d.value=on?@"off":@"on";
+  if([d.detail hasSuffix:@" W"]) d.detail=on?@"0 W":([d.ident isEqualToString:@"light.lamp"]?@"12 W":@"24 W");
+  saveDemoState(d);
+  [self rebuildTabs];
+ }
+}
+-(UIViewController*)devicesView{
+ UIViewController *vc=[[UIViewController alloc] init];
+ vc.title=word(@"devicesTab");
+ vc.view.backgroundColor=cBg();
+ self.search=[[UISearchBar alloc] initWithFrame:CGRectMake(0,0,self.view.bounds.size.width,44)];
+ self.search.delegate=self;
+ self.search.placeholder=word(@"search");
+ [vc.view addSubview:self.search];
+ self.table=[[UITableView alloc] initWithFrame:CGRectMake(0,44,self.view.bounds.size.width,self.view.bounds.size.height-44-49) style:UITableViewStylePlain];
+ self.table.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+ self.table.delegate=self; self.table.dataSource=self;
+ self.table.backgroundColor=cBg();
+ [vc.view addSubview:self.table];
+ return vc;
+}
+-(NSArray*)filteredDevices{
+ if(!self.filter.length) return self.devices;
+ NSMutableArray *out=[NSMutableArray array];
+ for(Device *d in self.devices){
+  NSString *hay=[NSString stringWithFormat:@"%@ %@ %@",word(d.nameKey),word(d.roomKey),d.ident];
+  if([hay rangeOfString:self.filter options:NSCaseInsensitiveSearch].location!=NSNotFound) [out addObject:d];
+ }
+ return out;
+}
+-(NSInteger)tableView:(UITableView*)t numberOfRowsInSection:(NSInteger)s{return [self filteredDevices].count;}
+-(UITableViewCell*)tableView:(UITableView*)t cellForRowAtIndexPath:(NSIndexPath*)ip{
+ static NSString *cid=@"dev";
+ UITableViewCell *cell=[t dequeueReusableCellWithIdentifier:cid];
+ if(!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:cid];
+ Device *d=[[self filteredDevices] objectAtIndex:ip.row];
+ cell.textLabel.text=word(d.nameKey);
+ cell.detailTextLabel.text=[NSString stringWithFormat:@"%@ · %@",word(d.roomKey),[self displayValue:d]];
+ cell.backgroundColor=cCard();
+ cell.textLabel.textColor=cInk();
+ cell.detailTextLabel.textColor=cMuted();
+ NSMutableArray *favs=favorites();
+ cell.accessoryType=[favs containsObject:d.ident]?UITableViewCellAccessoryCheckmark:UITableViewCellAccessoryNone;
+ return cell;
+}
+-(void)tableView:(UITableView*)t didSelectRowAtIndexPath:(NSIndexPath*)ip{
+ [t deselectRowAtIndexPath:ip animated:YES];
+ Device *d=[[self filteredDevices] objectAtIndex:ip.row];
+ NSMutableArray *favs=favorites();
+ if([favs containsObject:d.ident]) [favs removeObject:d.ident]; else [favs addObject:d.ident];
+ saveFavorites(favs);
+ [t reloadData];
+}
+-(void)searchBar:(UISearchBar*)s textDidChange:(NSString*)t{
+ self.filter=t;
+ if(self.table) [self.table reloadData];
+}
+-(UIViewController*)settingsView{
+ UIViewController *vc=[[UIViewController alloc] init];
+ vc.title=word(@"settings");
+ vc.view.backgroundColor=cBg();
+ CGFloat w=self.view.bounds.size.width;
+ makeLabel(vc.view,CGRectMake(16,20,w-32,26),word(@"language"),18,cInk());
+ UISegmentedControl *lang=[[UISegmentedControl alloc] initWithItems:[NSArray arrayWithObjects:word(@"langLocal"),@"English",nil]];
+ lang.frame=CGRectMake(16,52,w-32,40);
+ lang.selectedSegmentIndex=[langCode() isEqualToString:@"en"]?1:0;
+ lang.tag=3001;
+ [lang addTarget:self action:@selector(langChanged:) forControlEvents:UIControlEventValueChanged];
+ [vc.view addSubview:lang];
+ makeLabel(vc.view,CGRectMake(16,116,w-32,26),word(@"theme"),18,cInk());
+ UISegmentedControl *theme=[[UISegmentedControl alloc] initWithItems:[NSArray arrayWithObjects:word(@"light"),word(@"dark"),nil]];
+ theme.frame=CGRectMake(16,148,w-32,40);
+ theme.selectedSegmentIndex=darkTheme()?1:0;
+ theme.tag=3002;
+ [theme addTarget:self action:@selector(themeChanged:) forControlEvents:UIControlEventValueChanged];
+ [vc.view addSubview:theme];
+ UIButton *sb=[UIButton buttonWithType:UIButtonTypeRoundedRect];
+ sb.frame=CGRectMake(16,216,w-32,50);
+ [sb setTitle:word(@"standbyNow") forState:UIControlStateNormal];
+ [sb addTarget:self action:@selector(showStandby:) forControlEvents:UIControlEventTouchUpInside];
+ [vc.view addSubview:sb];
+ UIButton *reset=[UIButton buttonWithType:UIButtonTypeRoundedRect];
+ reset.frame=CGRectMake(16,282,w-32,50);
+ [reset setTitle:word(@"resetOnboarding") forState:UIControlStateNormal];
+ [reset addTarget:self action:@selector(resetOnboarding) forControlEvents:UIControlEventTouchUpInside];
+ [vc.view addSubview:reset];
+ UIButton *logout=[UIButton buttonWithType:UIButtonTypeRoundedRect];
+ logout.frame=CGRectMake(16,348,w-32,50);
+ [logout setTitle:word(@"logout") forState:UIControlStateNormal];
+ [logout addTarget:self action:@selector(logout) forControlEvents:UIControlEventTouchUpInside];
+ [vc.view addSubview:logout];
+ return vc;
+}
+-(void)langChanged:(UISegmentedControl*)s{
+ NSDictionary *meta=[WORDS objectForKey:@"_meta"];
+ [prefs() setObject:s.selectedSegmentIndex==1?@"en":[meta objectForKey:@"primary"] forKey:@"language"];
+ [prefs() synchronize];
+ [self rebuildTabs];
+}
+-(void)themeChanged:(UISegmentedControl*)s{
+ [prefs() setObject:[NSNumber numberWithInteger:s.selectedSegmentIndex] forKey:@"theme"];
+ [prefs() synchronize];
+ [self rebuildTabs];
+}
+-(void)resetOnboarding{
+ [prefs() setBool:NO forKey:@"onboarded"];
+ [prefs() synchronize];
+ [self showOnboarding];
+}
+-(void)logout{
+ [prefs() removeObjectForKey:@"demoStates"];
+ [prefs() removeObjectForKey:@"favorites"];
+ [prefs() synchronize];
+ self.devices=demoDevices();
+ [self rebuildTabs];
+}
+-(void)rebuildTabs{
+ if(!self.tabs) return;
+ UIViewController *h=[self homeView];
+ UIViewController *d=[self devicesView];
+ UIViewController *s=[self settingsView];
+ h.tabBarItem.title=word(@"home");
+ d.tabBarItem.title=word(@"devicesTab");
+ s.tabBarItem.title=word(@"settings");
+ h.tabBarItem.image=tabIcon(0);
+ d.tabBarItem.image=tabIcon(1);
+ s.tabBarItem.image=tabIcon(2);
+ self.tabs.viewControllers=[NSArray arrayWithObjects:h,d,s,nil];
+ self.tabs.selectedIndex=0;
+}
 -(void)viewDidLoad{
  [super viewDidLoad];
- self.view.backgroundColor=UIColor.whiteColor;
- UIButton *b=[UIButton buttonWithType:UIButtonTypeRoundedRect];
- b.frame=CGRectMake(20,100,280,70);
- [b setTitle:[prefs() boolForKey:@"english"]?@"English":word(@"choose") forState:0];
- [b addTarget:self action:@selector(english:) forControlEvents:UIControlEventTouchUpInside];
- [self.view addSubview:b];
+ self.view.backgroundColor=cBg();
+ NSData *data=[NSData dataWithContentsOfFile:[[NSBundle mainBundle] pathForResource:@"local" ofType:@"json"]];
+ WORDS=[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+ self.devices=demoDevices();
+ [[UIDevice currentDevice] setBatteryMonitoringEnabled:YES];
+ self.timeFmt=[self makeFmt:@"HH:mm" locale:@"en_US_POSIX"];
+ NSDictionary *meta=[WORDS objectForKey:@"_meta"];
+ NSString *loc=[[meta objectForKey:@"dateLocale"] copy];
+ self.dateFmt=[self makeFmt:@"EEEE, d MMMM" locale:loc.length?loc:@"en_US"];
+ self.tabs=[[UITabBarController alloc] init];
+ [self addChildViewController:self.tabs];
+ self.tabs.view.frame=self.view.bounds;
+ self.tabs.view.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+ [self.view addSubview:self.tabs.view];
+ [self.tabs didMoveToParentViewController:self];
+ [self rebuildTabs];
+ [self buildStandby];
+ self.clockTimer=[NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(clockTick) userInfo:nil repeats:YES];
+ NSNotificationCenter *nc=[NSNotificationCenter defaultCenter];
+ [nc addObserver:self selector:@selector(onTouch) name:@"HAMiniTouch" object:nil];
+ [self updateClock];
+ [self armIdle];
 }
--(void)english:(UIButton *)b{
- [prefs() setBool:YES forKey:@"english"];[prefs() synchronize];[b setTitle:@"English" forState:0];
+-(void)viewDidAppear:(BOOL)animated{
+ [super viewDidAppear:animated];
+ if(![[prefs() objectForKey:@"onboarded"] boolValue]&&!self.presentedViewController) [self showOnboarding];
+}
+-(void)showOnboarding{
+ Onboard *ob=[[Onboard alloc] init];
+ ob.root=self;
+ ob.modalPresentationStyle=UIModalPresentationFormSheet;
+ [self presentViewController:ob animated:YES completion:nil];
+}
+-(void)finishOnboarding{ [self rebuildTabs]; }
+@end
+
+@implementation Onboard
+-(BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)o{
+ return UI_USER_INTERFACE_IDIOM()==UIUserInterfaceIdiomPad?UIInterfaceOrientationIsLandscape(o):o==UIInterfaceOrientationPortrait;
+}
+-(UIButton*)bigButton:(NSString*)title frame:(CGRect)f action:(SEL)s selected:(BOOL)sel{
+ UIButton *b=[UIButton buttonWithType:UIButtonTypeCustom];
+ b.frame=f;
+ b.layer.cornerRadius=14; b.layer.borderWidth=1; b.layer.borderColor=[cStroke() CGColor];
+ b.backgroundColor=sel?cAccent():cCard();
+ [b setTitle:title forState:UIControlStateNormal];
+ [b setTitleColor:sel?(darkTheme()?col(0x101a18):[UIColor whiteColor]):cAccent() forState:UIControlStateNormal];
+ b.titleLabel.font=[UIFont boldSystemFontOfSize:18];
+ [b addTarget:self action:s forControlEvents:UIControlEventTouchUpInside];
+ [self.view addSubview:b];
+ return b;
+}
+-(void)render{
+ for(UIView *v in [self.view.subviews copy]) [v removeFromSuperview];
+ [self.view setBackgroundColor:cBg()];
+ CGFloat w=self.view.bounds.size.width;
+ makeLabel(self.view,CGRectMake(20,24,w-40,34),@"HAmini",28,cInk()).font=[UIFont boldSystemFontOfSize:28];
+ makeLabel(self.view,CGRectMake(20,64,w-40,24),[NSString stringWithFormat:@"%d / 4",self.step+1],14,cMuted());
+ NSArray *titles=[NSArray arrayWithObjects:word(@"chooseLanguage"),word(@"appearance"),word(@"connection"),word(@"yourDevices"),nil];
+ makeLabel(self.view,CGRectMake(20,100,w-40,40),[titles objectAtIndex:self.step],26,cInk()).font=[UIFont boldSystemFontOfSize:26];
+ if(self.step==0){
+  [self bigButton:word(@"langLocal") frame:CGRectMake(20,170,w-40,64) action:@selector(pickLocal) selected:![langCode() isEqualToString:@"en"]];
+  [self bigButton:@"English" frame:CGRectMake(20,250,w-40,64) action:@selector(pickEnglish) selected:[langCode() isEqualToString:@"en"]];
+ }else if(self.step==1){
+  UIButton *light=[self bigButton:word(@"light") frame:CGRectMake(20,170,(w-52)/2,150) action:@selector(pickLight) selected:!darkTheme()];
+  makeLabel(light,CGRectMake(12,20,light.bounds.size.width-24,40),@"14:35",26,cInk()).textAlignment=NSTextAlignmentCenter;
+  makeLabel(light,CGRectMake(12,80,light.bounds.size.width-24,30),@"21.4 C",18,cMuted()).textAlignment=NSTextAlignmentCenter;
+  UIButton *dark=[self bigButton:word(@"dark") frame:CGRectMake(32+(w-52)/2,170,(w-52)/2,150) action:@selector(pickDark) selected:darkTheme()];
+  dark.backgroundColor=col(0x101a18);
+  makeLabel(dark,CGRectMake(12,20,dark.bounds.size.width-24,40),@"14:35",26,col(0xeef7f3)).textAlignment=NSTextAlignmentCenter;
+  makeLabel(dark,CGRectMake(12,80,dark.bounds.size.width-24,30),@"21.4 C",18,col(0xadc1b9)).textAlignment=NSTextAlignmentCenter;
+ }else if(self.step==2){
+  makeLabel(self.view,CGRectMake(20,158,w-40,32),word(@"demoNote"),16,cMuted());
+  [self bigButton:word(@"demoMode") frame:CGRectMake(20,210,w-40,56) action:@selector(next) selected:YES];
+ }else{
+  NSMutableArray *favs=favorites();
+  UIScrollView *sv=[[UIScrollView alloc] initWithFrame:CGRectMake(0,150,w,self.view.bounds.size.height-280)];
+  sv.autoresizingMask=UIViewAutoresizingFlexibleHeight;
+  [self.view addSubview:sv];
+  NSArray *all=demoDevices();
+  for(int i=0;i<(int)all.count;i++){
+   Device *d=[all objectAtIndex:i];
+   BOOL on=[favs containsObject:d.ident];
+   UIButton *b=[self bigButton:[NSString stringWithFormat:@"%@ %@",on?@"✓":@"+",word(d.nameKey)] frame:CGRectMake(20,i*60,w-40,50) action:@selector(toggleDevice:) selected:on];
+   b.tag=i;
+   [b removeFromSuperview];
+   [sv addSubview:b];
+  }
+  sv.contentSize=CGSizeMake(w,all.count*60+10);
+ }
+ if(self.step<2){
+  CGFloat cy=self.view.bounds.size.height-118;
+  [self bigButton:word(@"continueBtn") frame:CGRectMake(20,cy,w-40,56) action:@selector(next) selected:NO];
+ }else if(self.step==3){
+  [self bigButton:word(@"done") frame:CGRectMake(20,self.view.bounds.size.height-118,w-40,56) action:@selector(finish) selected:NO];
+ }
+ if(self.step>0){
+  UIButton *back=[UIButton buttonWithType:UIButtonTypeCustom];
+  back.frame=CGRectMake(20,self.view.bounds.size.height-52,100,34);
+  [back setTitle:word(@"back") forState:UIControlStateNormal];
+  [back setTitleColor:cAccent() forState:UIControlStateNormal];
+  [back addTarget:self action:@selector(backStep) forControlEvents:UIControlEventTouchUpInside];
+  [self.view addSubview:back];
+ }
+}
+-(void)viewDidLoad{[super viewDidLoad];[self render];}
+-(void)pickLocal{[prefs() setObject:[[WORDS objectForKey:@"_meta"] objectForKey:@"primary"] forKey:@"language"];[prefs() synchronize];[self render];}
+-(void)pickEnglish{[prefs() setObject:@"en" forKey:@"language"];[prefs() synchronize];[self render];}
+-(void)pickLight{[prefs() setObject:[NSNumber numberWithInteger:0] forKey:@"theme"];[prefs() synchronize];[self render];}
+-(void)pickDark{[prefs() setObject:[NSNumber numberWithInteger:1] forKey:@"theme"];[prefs() synchronize];[self render];}
+-(void)next{self.step++;[self render];}
+-(void)backStep{if(self.step>0){self.step--;}[self render];}
+-(void)toggleDevice:(UIButton*)b{
+ Device *d=[demoDevices() objectAtIndex:b.tag];
+ NSMutableArray *favs=favorites();
+ if([favs containsObject:d.ident]) [favs removeObject:d.ident]; else [favs addObject:d.ident];
+ saveFavorites(favs);
+ [self render];
+}
+-(void)finish{
+ [prefs() setBool:YES forKey:@"onboarded"];
+ [prefs() synchronize];
+ [self.root finishOnboarding];
+ [self dismissViewControllerAnimated:YES completion:nil];
 }
 @end
-@interface App:UIResponder<UIApplicationDelegate>
+
+@interface TouchWindow : UIWindow
+@end
+@implementation TouchWindow
+-(void)sendEvent:(UIEvent*)event{
+ [super sendEvent:event];
+ if(event.type==UIEventTypeTouches)
+  [[NSNotificationCenter defaultCenter] postNotificationName:@"HAMiniTouch" object:nil];
+}
+@end
+
+@interface App : UIResponder <UIApplicationDelegate>
 @property(nonatomic,strong) UIWindow *window;
+@property(nonatomic,strong) Root *root;
 @end
 @implementation App
--(BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)opts{
- self.window=[[UIWindow alloc]initWithFrame:UIScreen.mainScreen.bounds];
- self.window.rootViewController=[Panel new];
- [self.window makeKeyAndVisible];return YES;
+-(BOOL)application:(UIApplication*)app didFinishLaunchingWithOptions:(NSDictionary*)opts{
+ self.window=[[TouchWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+ self.root=[[Root alloc] init];
+ self.window.rootViewController=self.root;
+ [self.window makeKeyAndVisible];
+ return YES;
 }
 @end
 int main(int argc,char **argv){
