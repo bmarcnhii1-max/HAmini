@@ -16,7 +16,10 @@ with ZipFile("build/HAmini.ipa") as archive:
     assert set(strings)=={"_meta",primary,"en"}
     assert strings[primary].keys()==strings["en"].keys()
     assert b"setImage:" in b, "no tab images"
-    assert b"SecItemDelete" not in b and b"SecItemAdd" not in b, "offline build accesses credentials"
+    for item in ("Frameworks/libyoko.dylib","icudtl.dat","content_shell.pak","NOTICE","LICENSE-Chromium","Chromium-credits.html"):
+        assert archive.getinfo(root+item).file_size>0,item
+    for marker in (b"/auth/authorize",b"/auth/token",b"/api/states",b"YKWebView"):
+        assert marker in b,marker
     assert struct.unpack_from("<III",b)==(0xfeedface,12,9)
     cursor=28
     cmds={}
@@ -28,7 +31,7 @@ with ZipFile("build/HAmini.ipa") as archive:
     assert b[cmds[0x1d][0]:][:4]==bytes.fromhex("fade0cc0")
     for name in archive.namelist():
         assert not name.endswith("Login.txt")
-        assert not re.search(rb"eyJ[\w-]{15,}\.|192\.168\.\d+\.\d+|gh[pousr]_\w{20}",archive.read(name))
+        assert not re.search(rb"eyJ[\w-]{15,}\.|192\.168\.\d+\.\d+|gh[pousr]_\w{20}",archive.read(name)),name
     for bad in (b"NSURLSession",b"UIAlertController",b"objectForKeyedSubscript:",b"monospacedDigitSystemFont"):
         assert bad not in b,bad
     print(info["CFBundleIdentifier"],info["CFBundleVersion"],"signed ARMv7 iOS 5.0")

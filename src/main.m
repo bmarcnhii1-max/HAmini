@@ -128,6 +128,7 @@ static NSArray *schedule(void){
  NSArray *a=[prefs() arrayForKey:@"standbySchedule"];
  return a.count==5?a:@[@18,@5,@480,@1320,@60];
 }
+#import "Login.h"
 @class Root;
 @interface Onboard : UIViewController
 @property(nonatomic,weak) Root *root;
@@ -594,8 +595,9 @@ static NSArray *schedule(void){
   makeLabel(dark,CGRectMake(12,20,dark.bounds.size.width-24,40),@"14:35",26,col(0xeef7f3)).textAlignment=NSTextAlignmentCenter;
   makeLabel(dark,CGRectMake(12,80,dark.bounds.size.width-24,30),@"21.4 C",18,col(0xadc1b9)).textAlignment=NSTextAlignmentCenter;
  }else if(self.step==2){
-  makeLabel(self.view,CGRectMake(20,158,w-40,32),word(@"demoNote"),16,cMuted());
-  [self bigButton:word(@"demoMode") frame:CGRectMake(20,210,w-40,56) action:@selector(next) selected:YES];
+  [self bigButton:@"Home Assistant" frame:CGRectMake(20,154,w-40,56) action:@selector(connectHA) selected:YES];
+  makeLabel(self.view,CGRectMake(20,226,w-40,32),word(@"demoNote"),16,cMuted());
+  [self bigButton:word(@"demoMode") frame:CGRectMake(20,264,w-40,56) action:@selector(next) selected:NO];
  }else{
   NSMutableArray *favs=favorites();
   UIScrollView *sv=[[UIScrollView alloc] initWithFrame:CGRectMake(0,150,w,self.view.bounds.size.height-280)];
@@ -640,6 +642,10 @@ static NSArray *schedule(void){
 -(void)pickLight{[prefs() setObject:[NSNumber numberWithInteger:0] forKey:@"theme"];[prefs() synchronize];[self render];}
 -(void)pickDark{[prefs() setObject:[NSNumber numberWithInteger:1] forKey:@"theme"];[prefs() synchronize];[self render];}
 -(void)next{self.step++;[self render];}
+-(void)connectHA{
+ Login *login=[Login new];
+ [self presentViewController:login animated:YES completion:nil];
+}
 -(void)backStep{if(self.step>0){self.step--;}[self render];}
 -(void)toggleDevice:(UIButton*)b{
  Device *d=[demoDevices() objectAtIndex:b.tag];

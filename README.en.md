@@ -1,0 +1,15 @@
+# HAmini — development build
+
+Native Home Assistant client for ARMv7 iPhone, iPod touch and iPad. StandBy is available on iPad only. iOS 5.0 is the deployment target; runtime compatibility is still under test.
+
+## Build
+
+Use Linux or WSL with Meow, its iPhoneOS 9.2 SDK, a C compiler, Python 3, unzip, sha256sum, lipo and ldid. Extract the [Yoko 1.4.0 stable SDK](https://github.com/sqmrak/yoko/releases/download/v1.4.0-stable/Yoko-v1.4.0-stable-sdk.zip) outside the checkout. Point `YOKO` to the folder containing `YKWebView.h` and `SHA256SUMS`, `TOOLCHAIN_BIN` to the directory with lipo and ldid, and `MEOW` to the Meow executable.
+
+Run `bash scripts/build.sh`. The script verifies the pinned SDK manifest, builds the native app, bundles the signed ARMv7 browser library with its data and notices, and checks `build/HAmini.ipa`. Running Meow alone skips packaging. Installation requires an environment supporting embedded, ad-hoc signed libraries.
+
+## Testing sign-in
+
+Use a disposable test account. In setup choose Home Assistant, enter the HTTPS origin including any custom port, then select Yoko for the server's sign-in page or supply a long-lived token. The token field is optional for Yoko. Only use a trusted server. The browser runs in the app process and may retain site data.
+
+This experimental build uses a same-origin `/robots.txt` callback. Avoid logging query strings at the server or proxy. Native HTTPS requests must pass the device's own certificate checks even if Yoko can display the site. The result is a read-only snapshot; returning to setup does not retain the API token. The separate simulated home is a development fixture.
