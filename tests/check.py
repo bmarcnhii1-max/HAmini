@@ -11,7 +11,13 @@ with ZipFile("build/HAmini.ipa") as archive:
     assert b"standbySchedule" in archive.read(root+"HAmini")
     assert info["MinimumOSVersion"]=="5.0"
     b=archive.read(root+"HAmini")
-    for marker in (b"/api/template", b"area_name(", b"device_id(", b"titleForHeaderInSection:"):
+    for bad in (b"demoStates",b"demoMode",b"light.lamp",b"5.8 ",b"DEMO"):
+        assert bad not in b,bad
+    for icon in info["CFBundleIconFiles"]:
+        assert archive.read(root+icon).startswith(b"\x89PNG")
+    for marker in (b"config/device_registry/list",b"config/entity_registry/list",b"config/area_registry/list",b"state_changed"):
+        assert marker in b,marker
+    for marker in (b"/api/template", b"area_name(", b"device_id(", b"viewForHeaderInSection:"):
         assert marker in b,marker
     for marker in (b"temperature_unit", b"sbStats", b"humidity"):
         assert marker in b, marker

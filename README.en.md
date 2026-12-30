@@ -1,4 +1,4 @@
-# HAmini — development build
+# HAmini 2.0 · Beta 1
 
 Native Home Assistant client for ARMv7 iPhone, iPod touch and iPad. StandBy is available on iPad only. iOS 5.0 is the deployment target; runtime compatibility is still under test.
 
@@ -14,4 +14,6 @@ Use a disposable test account. In setup choose Home Assistant, enter the HTTPS o
 
 Build 24 accepts HTTP on private and loopback IPv4 addresses after confirmation. Use only disposable credentials in an isolated lab: HTTP exposes credentials and commands. The experimental browser flow uses a same-origin `/robots.txt` callback. Avoid logging query strings. Native HTTPS requests must pass the device's own certificate checks.
 
-Select favorite entities after sign-in. Dashboard cards request states every ten seconds and support confirmed on/off commands for lights, fans, switches and input booleans. Commands require a snapshot less than 15 seconds old. Build 26 stores the server and refresh token or long-lived token in the device Keychain when setup finishes. Browser cookies are separate. StandBy on iPad shows a weather entity and up to four other favorites. Keychain persistence and iPad behavior still need runtime testing. The separate simulated home is a development fixture.
+Select favorites after sign-in. The client loads the area, device and entity registries over WebSocket. Events trigger a REST refresh, with ten-second polling as fallback. Without registry permission, the client tries `/api/template` and falls back to states alone. Confirmed on/off commands support lights, fans, switches and input booleans. Commands require a snapshot less than 15 seconds old. The device Keychain holds the server and refresh token or long-lived token when setup finishes. Browser cookies are separate. StandBy on iPad shows weather and up to four other favorites.
+
+The build also needs curl and tar to retrieve [SocketRocket 0.4.2](https://github.com/facebookincubator/SocketRocket/tree/0.4.2). Its pinned archive is cached under build/. The build uses the non-ICU path and disables debug mode. See LICENSE-SocketRocket inside the IPA. Yoko is distributed under GPLv3; see its LICENSE, NOTICE and Chromium acknowledgments. Distribution of this beta is pending licensing review.

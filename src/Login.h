@@ -1,5 +1,6 @@
 #import "../build/YKWebView.h"
 #import "Catalog.h"
+#import "../build/SocketRocket-0.4.2/SocketRocket/SRWebSocket.h"
 #include <dlfcn.h>
 
 static NSString *encodeField(NSString *value){
@@ -38,7 +39,14 @@ static BOOL validSecret(id s){
  return [s isKindOfClass:NSString.class]&&[s length]&&
   [s rangeOfCharacterFromSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].location==NSNotFound;
 }
-@interface Login : UIViewController <YKWebViewDelegate,NSURLConnectionDataDelegate,UITextFieldDelegate,UIAlertViewDelegate>
+@interface Login : UIViewController <YKWebViewDelegate,NSURLConnectionDataDelegate,UITextFieldDelegate,UIAlertViewDelegate,SRWebSocketDelegate>
+@property(nonatomic,strong) SRWebSocket *socket;
+@property(nonatomic,strong) NSDate *attempt;
+@property(nonatomic,strong) NSMutableDictionary *registries;
+@property(nonatomic,strong) NSDictionary *registryMap;
+@property(nonatomic,strong) NSArray *extras;
+@property(nonatomic) BOOL changed;
+@property(nonatomic) NSUInteger liveCount;
 @property(nonatomic,copy) NSString *refresh;
 @property(nonatomic,strong) NSDate *expires;
 @property(nonatomic) BOOL active,renewed,offline,invalid;
@@ -57,6 +65,7 @@ static BOOL validSecret(id s){
 @end
 
 @implementation Login
+#import "Registry.h"
 -(BOOL)saveSession{
  NSString *secret=self.refresh?:self.bearer;
  if(!validSecret(secret)||![originFor(self.origin) isEqual:self.origin])return NO;
@@ -98,7 +107,11 @@ static BOOL validSecret(id s){
  self.status.autoresizingMask=UIViewAutoresizingFlexibleWidth;
  NSArray *titles=@[word(@"back"),word(@"passwordLogin"),word(@"token")];
  for(int i=0;i<3;i++){
-  UIButton *b=[UIButton buttonWithType:UIButtonTypeRoundedRect];
+  UIButton *b=[UIButton buttonWithType:UIButtonTypeCustom];
+  b.layer.cornerRadius=10;
+  b.backgroundColor=i==1?cAccent():cCard();
+  [b setTitleColor:i==1?cBg():cAccent() forState:0];
+  b.titleLabel.font=[UIFont boldSystemFontOfSize:16];
   b.frame=i?CGRectMake(16,166+(i-1)*60,w-32,48):CGRectMake(6,2,90,44);
   if(i)b.autoresizingMask=UIViewAutoresizingFlexibleWidth;
   [b setTitle:[titles objectAtIndex:i] forState:0];
@@ -122,6 +135,7 @@ static BOOL validSecret(id s){
 }
 -(BOOL)textFieldShouldReturn:(UITextField*)f{[f resignFirstResponder];return YES;}
 -(void)clear{
+ [self closeSocket];
  // Chromium can still be dispatching a navigation callback on this stack.
  YKWebView *closing=self.page;
  closing.delegate=nil;
@@ -141,6 +155,7 @@ static BOOL validSecret(id s){
   [self fetch:nil];return;
  }
  if(self.active||self.updated){
+  [self closeSocket];
   [self.request cancel];self.request=nil;self.bytes=nil;self.command=nil;
   if(self.offline)return;
   self.offline=YES;
@@ -206,14 +221,16 @@ static BOOL validSecret(id s){
  if(self.request||self.invalid)return;
  if(!form&&self.refresh&&(!self.bearer||(self.expires&&self.expires.timeIntervalSinceNow<45))){
   self.bearer=nil;self.renewed=YES;
+  [self closeSocket];
   form=[NSString stringWithFormat:@"grant_type=refresh_token&client_id=%@&refresh_token=%@",encodeField(self.origin),encodeField(self.refresh)];
  }
  if(!form&&!self.bearer){[self fail];return;}
  NSString *path=form?@"/auth/token":@"/api/states";
- if(!form&&!self.command&&(!self.catalogAttempt||self.catalogAttempt.timeIntervalSinceNow < -300)){
+ if(!form&&!self.command&&!self.registryMap&&(!self.catalogAttempt||self.catalogAttempt.timeIntervalSinceNow < -300)){
   self.catalogAttempt=[NSDate date];self.readingCatalog=YES;path=@"/api/template";
  }
  if(!form&&self.command)path=[NSString stringWithFormat:@"/api/services/%@/%@",self.command.kind,[self.command.value isEqual:@"on"]?@"turn_off":@"turn_on"];
+ if([path isEqual:@"/api/states"])self.changed=NO;
  NSURL *url=[NSURL URLWithString:path relativeToURL:[NSURL URLWithString:self.origin]];
  NSMutableURLRequest *r=[NSMutableURLRequest requestWithURL:url.absoluteURL cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25];
  r.HTTPShouldHandleCookies=NO;
@@ -302,7 +319,7 @@ static BOOL validSecret(id s){
    if(parts.count!=2||![value isKindOfClass:NSString.class])continue;
    Device *d=[Device new];d.ident=ident;d.kind=[parts objectAtIndex:0];
    d.nameKey=name;d.value=value;
-   NSArray *meta=[self.catalog objectForKey:ident];
+   NSArray *meta=[self.registryMap objectForKey:ident]?:[self.catalog objectForKey:ident];
    id group=[meta objectAtIndex:1],label=[meta objectAtIndex:2],room=[meta objectAtIndex:3];
    if([group isKindOfClass:NSString.class])d.deviceID=group;
    if([label isKindOfClass:NSString.class])d.deviceName=label;
@@ -319,8 +336,13 @@ static BOOL validSecret(id s){
    d.toggleable=canSwitch(d.kind.UTF8String,d.value.UTF8String,0);
    [rows addObject:d];
   }
+  self.liveCount=rows.count;
+  NSMutableSet *seen=[NSMutableSet set];
+  for(Device *item in rows)[seen addObject:item.ident];
+  for(Device *item in self.extras)if(![seen containsObject:item.ident])[rows addObject:item];
   self.updated=[NSDate date];
   self.renewed=NO;self.offline=NO;
+  [self startSocket];
   if(self.loaded)self.loaded(rows);
   return;
  }

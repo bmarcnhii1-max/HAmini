@@ -7,4 +7,4 @@ sdk = "9.2"
 arc = true
 info_plist = "Info.plist"
 resources = "Resources"
-frameworks = ["Foundation","UIKit","QuartzCore","CoreGraphics","Security"]
+frameworks = ["Foundation","UIKit","QuartzCore","CoreGraphics","Security","CFNetwork"]

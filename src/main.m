@@ -21,12 +21,12 @@ static NSString *word(NSString *key){
 }
 static BOOL darkTheme(void){return [[prefs() objectForKey:@"theme"] integerValue]==1;}
 static UIColor *col(NSInteger hex){return [UIColor colorWithRed:((hex>>16)&255)/255.0 green:((hex>>8)&255)/255.0 blue:(hex&255)/255.0 alpha:1.0];}
-static UIColor *cBg(void){return darkTheme()?col(0x101a18):col(0xf3f6f3);}
-static UIColor *cCard(void){return darkTheme()?col(0x1e2b28):col(0xffffff);}
-static UIColor *cInk(void){return darkTheme()?col(0xeef7f3):col(0x193b32);}
-static UIColor *cMuted(void){return darkTheme()?col(0xadc1b9):col(0x526a61);}
-static UIColor *cAccent(void){return darkTheme()?col(0x9de1c6):col(0x13634d);}
-static UIColor *cStroke(void){return darkTheme()?col(0x344940):col(0xd8e3db);}
+static UIColor *cBg(void){return darkTheme()?col(0x111419):col(0xf1f3f6);}
+static UIColor *cCard(void){return darkTheme()?col(0x20252d):col(0xffffff);}
+static UIColor *cInk(void){return darkTheme()?col(0xf6f8fc):col(0x192230);}
+static UIColor *cMuted(void){return darkTheme()?col(0xb0b9c6):col(0x526072);}
+static UIColor *cAccent(void){return darkTheme()?col(0x83c7ff):col(0x0965ad);}
+static UIColor *cStroke(void){return darkTheme()?col(0x333b46):col(0xdce1e8);}
 
 static UIImage *tabIcon(int index){
  static UIImage *icons[3];
@@ -66,46 +66,50 @@ static UIImage *tabIcon(int index){
 @implementation Device
 @end
 
-static NSMutableArray *demoDevices(void){
- NSMutableArray *a=[NSMutableArray array];
- struct {const char *i,*n,*r,*k,*v,*d; int t;} rows[]={
-  {"light.lamp","dev_lamp","room_living","light","on","12 W",1},
-  {"switch.socket","dev_socket","room_kitchen","switch","off","0 W",1},
-  {"sensor.temp","dev_temp","room_living","sensor","21.4","45 %",0},
-  {"binary_sensor.door","dev_door","room_hall","sensor","closed","",0},
-  {"fan.room","dev_fan","room_living","fan","on","",1},
-  {"light.strip","dev_strip","room_kitchen","light","off","0 W",1},
- };
- for(int i=0;i<6;i++){
-  Device *d=[[Device alloc] init];
-  d.ident=[NSString stringWithUTF8String:rows[i].i];
-  d.nameKey=[NSString stringWithUTF8String:rows[i].n];
-  d.roomKey=[NSString stringWithUTF8String:rows[i].r];
-  d.kind=[NSString stringWithUTF8String:rows[i].k];
-  d.value=[NSString stringWithUTF8String:rows[i].v];
-  d.detail=[NSString stringWithUTF8String:rows[i].d];
-  d.toggleable=rows[i].t;
-  NSDictionary *saved=[[prefs() objectForKey:@"demoStates"] objectForKey:d.ident];
-  if(saved){ d.value=[saved objectForKey:@"value"]; d.detail=[saved objectForKey:@"detail"]; }
-  [a addObject:d];
+static UIImage *deviceIcon(Device *item){
+ NSString *kind=item.kind;
+ BOOL active=[item.value isEqual:@"on"];
+ UIGraphicsBeginImageContextWithOptions(CGSizeMake(28,28),NO,0);
+ UIColor *ink=active?([kind isEqual:@"light"]?(darkTheme()?col(0xffcc60):col(0xa35200)):cAccent()):cMuted();
+ [ink setStroke];[ink setFill];
+ UIBezierPath *p=[UIBezierPath bezierPath];
+ p.lineWidth=2;p.lineCapStyle=kCGLineCapRound;p.lineJoinStyle=kCGLineJoinRound;
+ if([kind isEqual:@"light"]){
+  [p appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(6,2,16,16)]];
+  for(int y=21;y<=24;y+=3){[p moveToPoint:CGPointMake(11,y)];[p addLineToPoint:CGPointMake(17,y)];}
+ }else if([kind isEqual:@"switch"]||[kind isEqual:@"input_boolean"]){
+  [p appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(2,7,24,14) cornerRadius:7]];
+  [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(active?15:5,10,8,8)] fill];
+ }else if([kind isEqual:@"media_player"]||[kind isEqual:@"camera"]){
+  [p appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(2,4,24,16) cornerRadius:3]];
+  [p moveToPoint:CGPointMake(9,24)];[p addLineToPoint:CGPointMake(19,24)];
+ }else if([kind isEqual:@"climate"]||[item.detail hasPrefix:@"°"]){
+  [p appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(11,2,6,17) cornerRadius:3]];
+  [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(8,14,12,12)] fill];
+ }else if([kind isEqual:@"weather"]){
+  [p appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(8,8,12,12)]];
+  for(int i=0;i<8;i++){
+   CGFloat angle=i*M_PI/4;
+   [p moveToPoint:CGPointMake(14+9*cos(angle),14+9*sin(angle))];
+   [p addLineToPoint:CGPointMake(14+12*cos(angle),14+12*sin(angle))];
+  }
+ }else if([kind isEqual:@"fan"]){
+  for(int i=0;i<4;i++){
+   [p appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(11,2,6,10)]];
+   [p applyTransform:CGAffineTransformMake(0,1,-1,0,28,0)];
+  }
+ }else{
+  [p moveToPoint:CGPointMake(2,15)];[p addLineToPoint:CGPointMake(8,15)];
+  [p addLineToPoint:CGPointMake(12,5)];[p addLineToPoint:CGPointMake(17,23)];
+  [p addLineToPoint:CGPointMake(21,15)];[p addLineToPoint:CGPointMake(26,15)];
  }
- return a;
+ [p stroke];UIImage *image=UIGraphicsGetImageFromCurrentImageContext();UIGraphicsEndImageContext();return image;
 }
-static void saveDemoState(Device *d){
- NSMutableDictionary *all=[[prefs() objectForKey:@"demoStates"] mutableCopy];
- if(!all) all=[NSMutableDictionary dictionary];
- [all setObject:[NSDictionary dictionaryWithObjectsAndKeys:d.value,@"value",d.detail,@"detail",nil] forKey:d.ident];
- [prefs() setObject:all forKey:@"demoStates"];
- [prefs() synchronize];
-}
+
 static NSString *liveKey;
 static NSMutableArray *favorites(void){
  if(liveKey)return [[prefs() objectForKey:liveKey] mutableCopy]?:[NSMutableArray array];
- NSArray *f=[prefs() objectForKey:@"favorites"];
- if(f) return [f mutableCopy];
- NSMutableArray *ids=[NSMutableArray array];
- for(Device *d in demoDevices()) [ids addObject:d.ident];
- return ids;
+ return [NSMutableArray array];
 }
 static void saveFavorites(NSMutableArray *f){[prefs() setObject:f forKey:liveKey?:@"favorites"];[prefs() synchronize];}
 
@@ -293,9 +297,7 @@ static NSArray *schedule(void){
   }
   return;
  }
- for(Device *d in self.devices)
-  if([d.ident isEqualToString:@"sensor.temp"])
-    self.sbWeather.text=[NSString stringWithFormat:@"DEMO  ·  %@ %@ °C · %@",word(@"indoor"),d.value,d.detail];
+
 }
 -(void)clockTick{
  [self updateClock];
@@ -305,8 +307,8 @@ static NSArray *schedule(void){
   else if(self.session.offline)status.text=word(@"reconnect");
   else if(!self.session.updated)status.text=word(@"connecting");
  }
- if(self.session&&!self.presentedViewController&&!self.alertOpen&&!self.session.request&&(self.tabs.selectedIndex==0||(self.standby&&!self.standby.hidden))&&
-    (!self.lastAttempt||self.lastAttempt.timeIntervalSinceNow < -10)){
+ if(self.session&&!self.presentedViewController&&!self.alertOpen&&!self.session.request&&
+    (self.session.changed||!self.lastAttempt||self.lastAttempt.timeIntervalSinceNow < -10)){
   self.lastAttempt=[NSDate date];
   [self.session fetch:nil];
  }
@@ -319,7 +321,6 @@ static NSArray *schedule(void){
  CGRect bounds=vc.view.bounds;
  UILabel *title=makeLabel(vc.view,CGRectMake(16,14,180,34),@"HAmini",26,cInk());
  title.font=[UIFont boldSystemFontOfSize:26];
- if(!self.session)makeLabel(vc.view,CGRectMake(122,24,60,20),@"DEMO",12,cAccent());
  UIButton *clock=[UIButton buttonWithType:UIButtonTypeCustom];
  clock.frame=CGRectMake(bounds.size.width-110,10,94,44);
  [clock setTitle:@"--:--" forState:UIControlStateNormal];
@@ -329,50 +330,59 @@ static NSArray *schedule(void){
  clock.userInteractionEnabled=hasStandby();
  if(hasStandby()) [clock addTarget:self action:@selector(showStandby:) forControlEvents:UIControlEventTouchUpInside];
  [vc.view addSubview:clock];
- UILabel *status=makeLabel(vc.view,CGRectMake(16,50,bounds.size.width-32,24),self.session?[NSString stringWithFormat:@"%@ · %lu",word(@"snapshot"),(unsigned long)self.devices.count]:[NSString stringWithFormat:@"%@ 5.8 °C",word(@"outdoor")],16,cMuted());
+ UILabel *status=makeLabel(vc.view,CGRectMake(16,44,bounds.size.width-32,20),[NSString stringWithFormat:@"%@  ·  %lu",word(@"entities"),(unsigned long)self.session.liveCount],14,cMuted());
  status.tag=9002;status.adjustsFontSizeToFitWidth=YES;
  if(self.session&&!self.session.updated)status.text=word(@"connecting");
- UIScrollView *scroll=[[UIScrollView alloc] initWithFrame:CGRectMake(0,86,bounds.size.width,bounds.size.height-86)];
+ UIScrollView *scroll=[[UIScrollView alloc] initWithFrame:CGRectMake(0,68,bounds.size.width,bounds.size.height-68)];
  scroll.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
  [vc.view addSubview:scroll];
  int cols=columns((int)bounds.size.width);
- CGFloat margin=12,gap=10;
- CGFloat tw=(bounds.size.width-margin*2-gap*(cols-1))/cols;
- CGFloat th=112;
- NSMutableArray *favs=favorites();
+ CGFloat margin=16,gap=12;
+ NSArray *favs=favorites();
+ NSMutableArray *selected=[NSMutableArray array];
+ for(Device *d in self.devices)if([favs containsObject:d.ident])[selected addObject:d];
+ if(selected.count==1)cols=1;
+ CGFloat tw=floor((bounds.size.width-2*margin-gap*(cols-1))/cols),th=116;
  int idx=0;
- for(Device *d in self.devices){
-  if(![favs containsObject:d.ident]) continue;
-  int row=idx/cols, c=idx%cols; idx++;
+ makeLabel(scroll,CGRectMake(16,4,200,28),word(@"favorites"),18,cInk()).font=[UIFont boldSystemFontOfSize:18];
+ for(Device *d in selected){
+  int row=idx/cols,c=idx%cols;idx++;
   UIButton *tile=[UIButton buttonWithType:UIButtonTypeCustom];
-  tile.frame=CGRectMake(margin+c*(tw+gap),12+row*(th+10),tw,th);
-  tile.backgroundColor=[d.value isEqualToString:@"on"]?col(0x164b40):cCard();
-  tile.layer.cornerRadius=16; tile.layer.borderWidth=1; tile.layer.borderColor=[cStroke() CGColor];
+  tile.frame=CGRectMake(margin+c*(tw+gap),44+row*(th+gap),tw,th);
+  BOOL on=[d.value isEqual:@"on"];
+  tile.backgroundColor=on?(darkTheme()?col(0x203448):col(0xe1f1ff)):cCard();
+  tile.layer.cornerRadius=12;tile.layer.borderWidth=.5;tile.layer.borderColor=cStroke().CGColor;
   tile.tag=1000+ (int)[self.devices indexOfObject:d];
   [tile addTarget:self action:@selector(tileTap:) forControlEvents:UIControlEventTouchUpInside];
-  UIView *dot=[[UIView alloc] initWithFrame:CGRectMake(14,14,34,34)];
-  dot.layer.cornerRadius=17;
-  dot.backgroundColor=[d.value isEqualToString:@"on"]?col(0xf2c94c):cAccent();
-  [tile addSubview:dot];
-  UILabel *nm=makeLabel(tile,CGRectMake(14,56,tw-24,26),word(d.nameKey),17,[d.value isEqualToString:@"on"]?[UIColor whiteColor]:cInk());
-  nm.font=[UIFont boldSystemFontOfSize:17];
-  NSString *val=[self displayValue:d];
-  makeLabel(tile,CGRectMake(14,84,tw-24,22),val,15,[d.value isEqualToString:@"on"]?col(0xb9f5df):cMuted());
+  UIImageView *icon=[[UIImageView alloc]initWithImage:deviceIcon(d)];
+  icon.frame=CGRectMake(12,12,28,28);[tile addSubview:icon];
+  if(d.toggleable){
+   UIView *track=[[UIView alloc]initWithFrame:CGRectMake(tw-48,16,36,20)];
+   track.userInteractionEnabled=NO;track.layer.cornerRadius=10;
+   track.backgroundColor=on?col(0x1876c3):col(0x717d8b);
+   UIView *knob=[[UIView alloc]initWithFrame:CGRectMake(on?18:2,2,16,16)];
+   knob.backgroundColor=UIColor.whiteColor;knob.layer.cornerRadius=8;[track addSubview:knob];[tile addSubview:track];
+  }
+  UILabel *nm=makeLabel(tile,CGRectMake(12,40,tw-24,40),d.nameKey,15,cInk());
+  nm.numberOfLines=2;
+  NSString *reading=[d.kind isEqual:@"weather"]&&d.detail.length?d.detail:[self displayValue:d];
+  UILabel *value=makeLabel(tile,CGRectMake(12,80,tw-24,28),reading,18,on?cAccent():cInk());
+  value.font=[UIFont boldSystemFontOfSize:18];value.adjustsFontSizeToFitWidth=YES;value.minimumFontSize=11;
   [scroll addSubview:tile];
  }
- scroll.contentSize=CGSizeMake(bounds.size.width,12+((idx+cols-1)/cols)*(th+10)+8);
+ CGFloat y=44+((idx+cols-1)/cols)*(th+gap);
+ UIButton *add=[UIButton buttonWithType:UIButtonTypeCustom];
+ add.frame=CGRectMake(16,y,bounds.size.width-32,48);
+ [add setTitle:word(@"addFavorite") forState:0];[add setTitleColor:cAccent() forState:0];
+ add.backgroundColor=cCard();add.layer.cornerRadius=12;add.titleLabel.font=[UIFont systemFontOfSize:16];
+ [add addTarget:self action:@selector(openList) forControlEvents:UIControlEventTouchUpInside];
+ [scroll addSubview:add];scroll.contentSize=CGSizeMake(bounds.size.width,y+68);
  return vc;
 }
 -(NSString*)displayValue:(Device*)d{
- if(self.session)return [NSString stringWithFormat:@"%@ %@",d.value,d.detail];
- if([d.kind isEqualToString:@"sensor"]){
-  if([d.ident isEqualToString:@"sensor.temp"]) return [NSString stringWithFormat:@"%@ °C · %@",d.value,d.detail];
-  return [d.value isEqualToString:@"closed"]?word(@"closed"):d.value;
- }
- NSString *base=[d.value isEqualToString:@"on"]?word(@"on"):word(@"off");
- if(d.detail.length&&![d.detail isEqualToString:@"0 W"]) return [base stringByAppendingFormat:@" · %@",d.detail];
- if(d.detail.length) return [base stringByAppendingFormat:@" · %@",d.detail];
- return base;
+ NSString *state=d.value;
+ if([@[@"on",@"off",@"unavailable",@"unknown",@"closed",@"open"] containsObject:state])state=word(state);
+ return d.detail.length?[NSString stringWithFormat:@"%@ %@",state,d.detail]:state;
 }
 -(void)tileTap:(UIButton*)b{
  int i=(int)b.tag-1000;
@@ -381,12 +391,12 @@ static NSArray *schedule(void){
  if(self.session.request||self.session.offline||self.session.invalid)return;
  self.alertOpen=YES;
  if(!d.toggleable){
-  UIAlertView *a=[[UIAlertView alloc] initWithTitle:word(d.nameKey) message:[self displayValue:d] delegate:self cancelButtonTitle:word(@"ok") otherButtonTitles:nil];
+  UIAlertView *a=[[UIAlertView alloc] initWithTitle:d.nameKey message:[self displayValue:d] delegate:self cancelButtonTitle:word(@"ok") otherButtonTitles:nil];
   [a show];
   return;
  }
  BOOL on=[d.value isEqualToString:@"on"];
- NSString *title=[NSString stringWithFormat:@"%@ %@",on?word(@"turnOff"):word(@"turnOn"),word(d.nameKey)];
+ NSString *title=[NSString stringWithFormat:@"%@ %@",on?word(@"turnOff"):word(@"turnOn"),d.nameKey];
  UIAlertView *a=[[UIAlertView alloc] initWithTitle:title message:nil delegate:self cancelButtonTitle:word(@"cancel") otherButtonTitles:word(@"confirm"),nil];
  a.tag=2000+i;
  [a show];
@@ -401,20 +411,17 @@ static NSArray *schedule(void){
    else [[[UIAlertView alloc]initWithTitle:word(@"snapshot") message:word(@"retryState") delegate:nil cancelButtonTitle:word(@"ok") otherButtonTitles:nil] show];
    [self.session fetch:nil];return;
   }
-  BOOL on=[d.value isEqualToString:@"on"];
-  d.value=on?@"off":@"on";
-  if([d.detail hasSuffix:@" W"]) d.detail=on?@"0 W":([d.ident isEqualToString:@"light.lamp"]?@"12 W":@"24 W");
-  saveDemoState(d);
-  [self rebuildTabs];
+
  }
 }
+-(void)openList{self.tabs.selectedIndex=1;}
 -(UIViewController*)devicesView{
  UIViewController *vc=[[UIViewController alloc] init];
  vc.title=word(@"devicesTab");
  vc.view.frame=self.view.bounds;
  vc.view.backgroundColor=cBg();
  self.search=[[UISearchBar alloc] initWithFrame:CGRectMake(0,0,self.view.bounds.size.width,44)];
- self.search.delegate=self;
+ self.search.delegate=self;self.search.tintColor=cCard();
  self.search.text=self.filter;
  self.sections=nil;
  self.search.placeholder=word(@"search");
@@ -422,7 +429,7 @@ static NSArray *schedule(void){
  self.table=[[UITableView alloc] initWithFrame:CGRectMake(0,44,self.view.bounds.size.width,self.view.bounds.size.height-44) style:UITableViewStylePlain];
  self.table.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
  self.table.delegate=self; self.table.dataSource=self;
- self.table.backgroundColor=cBg();
+ self.table.backgroundColor=cBg();self.table.rowHeight=64;self.table.separatorColor=cStroke();
  [vc.view addSubview:self.table];
  return vc;
 }
@@ -432,17 +439,21 @@ static NSArray *schedule(void){
  for(Device *d in self.devices){
   NSString *room=self.session?(d.roomKey.length?d.roomKey:word(@"noRoom")):word(d.roomKey);
   NSString *name=d.deviceName.length?d.deviceName:(d.deviceID.length?d.nameKey:word(@"unbound"));
-  NSString *hay=[NSString stringWithFormat:@"%@ %@ %@ %@",self.session?d.nameKey:word(d.nameKey),room,name,d.ident];
+  NSString *hay=[NSString stringWithFormat:@"%@ %@ %@ %@",self.session?d.nameKey:d.nameKey,room,name,d.ident];
   if(self.filter.length&&[hay rangeOfString:self.filter options:NSCaseInsensitiveSearch].location==NSNotFound)continue;
-  NSArray *key=@[room,d.deviceID?:@""];
+  NSArray *key=@[room];
   NSMutableArray *items=[groups objectForKey:key];
   if(!items){
    items=[NSMutableArray array];[groups setObject:items forKey:key];
-   NSString *title=self.session?[NSString stringWithFormat:@"%@ · %@",room,name]:room;
+   NSString *title=room;
    [out addObject:@[title,items]];
   }
   [items addObject:d];
  }
+ for(NSArray *section in out)[[section objectAtIndex:1] sortUsingComparator:^NSComparisonResult(Device *a,Device *b){
+  NSComparisonResult r=[(a.deviceName?:a.nameKey) localizedCaseInsensitiveCompare:(b.deviceName?:b.nameKey)];
+  return r==NSOrderedSame?[a.nameKey localizedCaseInsensitiveCompare:b.nameKey]:r;
+ }];
  [out sortUsingComparator:^NSComparisonResult(NSArray *a,NSArray *b){
   return [[a objectAtIndex:0] localizedCaseInsensitiveCompare:[b objectAtIndex:0]];
  }];
@@ -451,8 +462,13 @@ static NSArray *schedule(void){
 -(NSInteger)numberOfSectionsInTableView:(UITableView*)t{
  [self groupDevices];return self.sections.count;
 }
--(NSString*)tableView:(UITableView*)t titleForHeaderInSection:(NSInteger)s{
- return [[self.sections objectAtIndex:s] objectAtIndex:0];
+-(CGFloat)tableView:(UITableView*)t heightForHeaderInSection:(NSInteger)s{return 36;}
+-(UIView*)tableView:(UITableView*)t viewForHeaderInSection:(NSInteger)s{
+ UIView *header=[[UIView alloc]initWithFrame:CGRectMake(0,0,t.bounds.size.width,36)];
+ header.backgroundColor=cBg();
+ makeLabel(header,CGRectMake(16,4,t.bounds.size.width-88,28),[[self.sections objectAtIndex:s] objectAtIndex:0],15,cMuted());
+ makeLabel(header,CGRectMake(t.bounds.size.width-72,4,56,28),[NSString stringWithFormat:@"%lu",(unsigned long)[[self itemsAt:s] count]],14,cMuted()).textAlignment=NSTextAlignmentRight;
+ return header;
 }
 -(NSArray*)itemsAt:(NSInteger)s{return [[self.sections objectAtIndex:s] objectAtIndex:1];}
 -(NSInteger)tableView:(UITableView*)t numberOfRowsInSection:(NSInteger)s{return [self itemsAt:s].count;}
@@ -461,9 +477,14 @@ static NSArray *schedule(void){
  UITableViewCell *cell=[t dequeueReusableCellWithIdentifier:cid];
  if(!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:cid];
  Device *d=[[self itemsAt:ip.section] objectAtIndex:ip.row];
- cell.textLabel.text=self.session?d.nameKey:word(d.nameKey);
- cell.detailTextLabel.text=[NSString stringWithFormat:@"%@ · %@",[self displayValue:d],d.ident];
- cell.backgroundColor=cCard();
+ cell.imageView.image=deviceIcon(d);
+ cell.textLabel.text=d.nameKey;cell.textLabel.font=[UIFont systemFontOfSize:16];
+ cell.textLabel.adjustsFontSizeToFitWidth=YES;cell.textLabel.minimumFontSize=12;
+ NSString *context=d.deviceName.length&&![d.deviceName isEqual:d.nameKey]?d.deviceName:d.kind;
+ cell.detailTextLabel.text=[NSString stringWithFormat:@"%@  ·  %@",[self displayValue:d],context];
+ cell.detailTextLabel.font=[UIFont systemFontOfSize:13];
+ cell.backgroundColor=cCard();cell.contentView.backgroundColor=cCard();
+ cell.textLabel.backgroundColor=cell.detailTextLabel.backgroundColor=UIColor.clearColor;
  cell.textLabel.textColor=cInk();
  cell.detailTextLabel.textColor=cMuted();
  NSMutableArray *favs=favorites();
@@ -597,18 +618,13 @@ static NSArray *schedule(void){
  }
  [prefs() removeObjectForKey:@"liveLogin"];
  [self.session clear];self.session.loaded=nil;self.session=nil;liveKey=nil;
- self.devices=demoDevices();
+ self.devices=[NSMutableArray array];
  [prefs() setBool:NO forKey:@"onboarded"];
  [prefs() synchronize];
  [self showOnboarding];
 }
 -(void)logout{
- if(self.session){[self resetOnboarding];return;}
- [prefs() removeObjectForKey:@"demoStates"];
- [prefs() removeObjectForKey:@"favorites"];
- [prefs() synchronize];
- self.devices=demoDevices();
- [self rebuildTabs];
+ [self resetOnboarding];
 }
 -(void)rebuildTabs{
  if(!self.tabs) return;
@@ -630,8 +646,9 @@ static NSArray *schedule(void){
  self.view.backgroundColor=cBg();
  NSData *data=[NSData dataWithContentsOfFile:[[NSBundle mainBundle] pathForResource:@"local" ofType:@"json"]];
  WORDS=[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
- self.devices=demoDevices();
- if([prefs() boolForKey:@"liveLogin"]){
+ self.devices=[NSMutableArray array];
+ if(![prefs() boolForKey:@"liveLogin"])[prefs() setBool:NO forKey:@"onboarded"];
+ else{
   Login *client=[Login new];
   if([prefs() boolForKey:@"savedLogin"]&&[client restoreSession]){
    self.session=client;self.devices=[NSMutableArray array];
@@ -684,7 +701,7 @@ static NSArray *schedule(void){
  b.layer.cornerRadius=14; b.layer.borderWidth=1; b.layer.borderColor=[cStroke() CGColor];
  b.backgroundColor=sel?cAccent():cCard();
  [b setTitle:title forState:UIControlStateNormal];
- [b setTitleColor:sel?(darkTheme()?col(0x101a18):[UIColor whiteColor]):cAccent() forState:UIControlStateNormal];
+ [b setTitleColor:sel?(darkTheme()?col(0x111419):[UIColor whiteColor]):cAccent() forState:UIControlStateNormal];
  b.titleLabel.font=[UIFont boldSystemFontOfSize:18];
  [b addTarget:self action:s forControlEvents:UIControlEventTouchUpInside];
  [self.view addSubview:b];
@@ -695,7 +712,10 @@ static NSArray *schedule(void){
  [self.view setBackgroundColor:cBg()];
  CGFloat w=self.view.bounds.size.width;
  makeLabel(self.view,CGRectMake(20,24,w-40,34),@"HAmini",28,cInk()).font=[UIFont boldSystemFontOfSize:28];
- makeLabel(self.view,CGRectMake(20,64,w-40,24),[NSString stringWithFormat:@"%d / 4",self.step+1],14,cMuted());
+ for(int i=0;i<4;i++){
+  UIView *line=[[UIView alloc]initWithFrame:CGRectMake(20+i*(w-32)/4,76,(w-64)/4,4)];
+  line.backgroundColor=i<=self.step?cAccent():cStroke();line.layer.cornerRadius=2;[self.view addSubview:line];
+ }
  NSArray *titles=[NSArray arrayWithObjects:word(@"chooseLanguage"),word(@"appearance"),word(@"connection"),word(@"yourDevices"),nil];
  makeLabel(self.view,CGRectMake(20,100,w-40,40),[titles objectAtIndex:self.step],26,cInk()).font=[UIFont boldSystemFontOfSize:26];
  if(self.step==0){
@@ -703,16 +723,18 @@ static NSArray *schedule(void){
   [self bigButton:@"English" frame:CGRectMake(20,250,w-40,64) action:@selector(pickEnglish) selected:[langCode() isEqualToString:@"en"]];
  }else if(self.step==1){
   UIButton *light=[self bigButton:word(@"light") frame:CGRectMake(20,170,(w-52)/2,150) action:@selector(pickLight) selected:!darkTheme()];
-  makeLabel(light,CGRectMake(12,20,light.bounds.size.width-24,40),@"14:35",26,cInk()).textAlignment=NSTextAlignmentCenter;
-  makeLabel(light,CGRectMake(12,80,light.bounds.size.width-24,30),@"21.4 C",18,cMuted()).textAlignment=NSTextAlignmentCenter;
+  light.backgroundColor=col(0xffffff);[light setTitleColor:col(0x192230) forState:0];
+  makeLabel(light,CGRectMake(12,20,light.bounds.size.width-24,40),@"14:35",26,col(0x192230)).textAlignment=NSTextAlignmentCenter;
+  makeLabel(light,CGRectMake(12,80,light.bounds.size.width-24,30),word(@"home"),18,col(0x526072)).textAlignment=NSTextAlignmentCenter;
   UIButton *dark=[self bigButton:word(@"dark") frame:CGRectMake(32+(w-52)/2,170,(w-52)/2,150) action:@selector(pickDark) selected:darkTheme()];
-  dark.backgroundColor=col(0x101a18);
-  makeLabel(dark,CGRectMake(12,20,dark.bounds.size.width-24,40),@"14:35",26,col(0xeef7f3)).textAlignment=NSTextAlignmentCenter;
-  makeLabel(dark,CGRectMake(12,80,dark.bounds.size.width-24,30),@"21.4 C",18,col(0xadc1b9)).textAlignment=NSTextAlignmentCenter;
+  dark.backgroundColor=col(0x111419);[dark setTitleColor:UIColor.whiteColor forState:0];
+  light.layer.borderWidth=darkTheme()?1:3;dark.layer.borderWidth=darkTheme()?3:1;
+  (darkTheme()?dark:light).layer.borderColor=cAccent().CGColor;
+  makeLabel(dark,CGRectMake(12,20,dark.bounds.size.width-24,40),@"14:35",26,col(0xf6f8fc)).textAlignment=NSTextAlignmentCenter;
+  makeLabel(dark,CGRectMake(12,80,dark.bounds.size.width-24,30),word(@"home"),18,col(0xb0b9c6)).textAlignment=NSTextAlignmentCenter;
  }else if(self.step==2){
   [self bigButton:@"Home Assistant" frame:CGRectMake(20,154,w-40,56) action:@selector(connectHA) selected:YES];
-  makeLabel(self.view,CGRectMake(20,226,w-40,32),word(@"demoNote"),16,cMuted());
-  [self bigButton:word(@"demoMode") frame:CGRectMake(20,264,w-40,56) action:@selector(next) selected:NO];
+  makeLabel(self.view,CGRectMake(20,224,w-40,40),word(@"authHint"),14,cMuted()).adjustsFontSizeToFitWidth=YES;
  }else{
   NSMutableArray *favs=favorites();
   UIScrollView *sv=[[UIScrollView alloc] initWithFrame:CGRectMake(0,150,w,self.view.bounds.size.height-280)];
@@ -722,8 +744,8 @@ static NSArray *schedule(void){
   for(int i=0;i<(int)all.count;i++){
    Device *d=[all objectAtIndex:i];
    BOOL on=[favs containsObject:d.ident];
-   UIButton *b=[self bigButton:[NSString stringWithFormat:@"%@ %@",on?@"✓":@"+",word(d.nameKey)] frame:CGRectMake(20,i*60,w-40,50) action:@selector(toggleDevice:) selected:on];
-   b.tag=i;
+   UIButton *b=[self bigButton:[NSString stringWithFormat:@"%@ %@",on?@"✓":@"+",d.nameKey] frame:CGRectMake(20,i*60,w-40,50) action:@selector(toggleDevice:) selected:on];
+   b.titleLabel.adjustsFontSizeToFitWidth=YES;b.titleLabel.font=[UIFont systemFontOfSize:15];b.tag=i;
    [b removeFromSuperview];
    [sv addSubview:b];
   }
@@ -778,7 +800,7 @@ static NSArray *schedule(void){
 -(void)backStep{
  if(self.step==3&&self.root.session){
   [self.root.session clear];self.root.session.loaded=nil;self.root.session=nil;liveKey=nil;
-  self.root.devices=demoDevices();
+  self.root.devices=[NSMutableArray array];
  }
  if(self.step>0){self.step--;}[self render];
 }

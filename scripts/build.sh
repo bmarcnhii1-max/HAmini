@@ -12,12 +12,20 @@ export PATH="${TOOLCHAIN_BIN:-$HOME/pinbon-tools/linux/iphone/bin}:$PATH"
  sha256sum -c --quiet SHA256SUMS
 )
 cp "$yoko/YKWebView.h" build/
+sr=build/socketrocket.tar.gz
+if ! test -f "$sr"; then
+ curl -fsSL --retry 2 https://codeload.github.com/facebookincubator/SocketRocket/tar.gz/refs/tags/0.4.2 -o "$sr"
+fi
+echo "0b21c30fe807f19a36ca8a1d81876f477b4995bbef77f28e4457192490818496  $sr" | sha256sum -c -
+tar -xzf "$sr" -C build SocketRocket-0.4.2/{LICENSE,SocketRocket/SRWebSocket.h,SocketRocket/SRWebSocket.m}
+sed -i '/^#define HAS_ICU/d' build/SocketRocket-0.4.2/SocketRocket/SRWebSocket.m
 "${MEOW:-meow}" build HAmini-ipa
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 unzip -qo build/HAmini.ipa -d "$stage"
 app=$stage/Payload/HAmini.app
 mkdir -p "$app/Frameworks"
+cp build/SocketRocket-0.4.2/LICENSE "$app/LICENSE-SocketRocket"
 cp "$yoko"/{content_shell.pak,icudtl.dat,LICENSE,LICENSE-Chromium,Chromium-credits.html,NOTICE} "$app/"
 lib=$app/Frameworks/libyoko.dylib
 lipo "$yoko/libyoko.dylib" -thin armv7 -output "$lib"
