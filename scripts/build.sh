@@ -23,7 +23,20 @@ lib=$app/Frameworks/libyoko.dylib
 lipo "$yoko/libyoko.dylib" -thin armv7 -output "$lib"
 chmod 755 "$lib"
 ldid -S "$lib"
-ldid -S "$app/HAmini"
+python3 - "$app/Info.plist" "$stage/access.plist" <<'PY'
+import plistlib,sys
+with open(sys.argv[1],"rb") as src:
+    bundle=plistlib.load(src)["CFBundleIdentifier"]
+with open(sys.argv[2],"wb") as dst:
+    plistlib.dump({"application-identifier":bundle,"keychain-access-groups":[bundle]},dst)
+PY
+ldid -S"$stage/access.plist" "$app/HAmini"
+ldid -e "$app/HAmini" > "$stage/signed.plist"
+python3 - "$stage/access.plist" "$stage/signed.plist" <<'PY'
+import plistlib,sys
+with open(sys.argv[1],"rb") as a,open(sys.argv[2],"rb") as b:
+    assert plistlib.load(a)==plistlib.load(b), "Keychain entitlements mismatch"
+PY
 (cd "$stage" && python3 -m zipfile -c complete.ipa Payload)
 mv "$stage/complete.ipa" build/HAmini.ipa
 python3 tests/check.py
