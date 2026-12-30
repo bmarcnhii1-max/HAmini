@@ -297,6 +297,12 @@ static NSArray *schedule(void){
 }
 -(void)clockTick{
  [self updateClock];
+ if(self.session){
+  UILabel *status=(UILabel*)[self.tabs.view viewWithTag:9002];
+  if(self.session.invalid)status.text=word(@"expiredSession");
+  else if(self.session.offline)status.text=word(@"reconnect");
+  else if(!self.session.updated)status.text=word(@"connecting");
+ }
  if(self.session&&!self.presentedViewController&&!self.alertOpen&&!self.session.request&&(self.tabs.selectedIndex==0||(self.standby&&!self.standby.hidden))&&
     (!self.lastAttempt||self.lastAttempt.timeIntervalSinceNow < -10)){
   self.lastAttempt=[NSDate date];
@@ -321,7 +327,9 @@ static NSArray *schedule(void){
  clock.userInteractionEnabled=hasStandby();
  if(hasStandby()) [clock addTarget:self action:@selector(showStandby:) forControlEvents:UIControlEventTouchUpInside];
  [vc.view addSubview:clock];
- makeLabel(vc.view,CGRectMake(16,50,bounds.size.width-32,24),self.session?[NSString stringWithFormat:@"%@ · %lu",word(@"snapshot"),(unsigned long)self.devices.count]:[NSString stringWithFormat:@"%@ 5.8 °C",word(@"outdoor")],16,cMuted());
+ UILabel *status=makeLabel(vc.view,CGRectMake(16,50,bounds.size.width-32,24),self.session?[NSString stringWithFormat:@"%@ · %lu",word(@"snapshot"),(unsigned long)self.devices.count]:[NSString stringWithFormat:@"%@ 5.8 °C",word(@"outdoor")],16,cMuted());
+ status.tag=9002;status.adjustsFontSizeToFitWidth=YES;
+ if(self.session&&!self.session.updated)status.text=word(@"connecting");
  UIScrollView *scroll=[[UIScrollView alloc] initWithFrame:CGRectMake(0,86,bounds.size.width,bounds.size.height-86)];
  scroll.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
  [vc.view addSubview:scroll];
@@ -368,7 +376,7 @@ static NSArray *schedule(void){
  int i=(int)b.tag-1000;
  if(i<0||i>=(int)self.devices.count) return;
  Device *d=[self.devices objectAtIndex:i];
- if(self.session.request)return;
+ if(self.session.request||self.session.offline||self.session.invalid)return;
  self.alertOpen=YES;
  if(!d.toggleable){
   UIAlertView *a=[[UIAlertView alloc] initWithTitle:word(d.nameKey) message:[self displayValue:d] delegate:self cancelButtonTitle:word(@"ok") otherButtonTitles:nil];

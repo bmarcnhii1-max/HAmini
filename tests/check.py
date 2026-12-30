@@ -20,6 +20,9 @@ with ZipFile("build/HAmini.ipa") as archive:
     primary=strings["_meta"]["primary"]
     assert set(strings)=={"_meta",primary,"en"}
     assert strings[primary].keys()==strings["en"].keys()
+    for locale in (primary,"en"):
+        for key in ("reconnect","expiredSession","connecting"):
+            assert strings[locale].get(key),key
     assert b"setImage:" in b, "no tab images"
     for item in ("Frameworks/libyoko.dylib","icudtl.dat","content_shell.pak","NOTICE","LICENSE-Chromium","Chromium-credits.html"):
         assert archive.getinfo(root+item).file_size>0,item
