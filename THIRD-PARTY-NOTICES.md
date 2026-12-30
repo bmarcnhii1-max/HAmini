@@ -7,9 +7,8 @@ IPA) and is available at https://www.gnu.org/licenses/gpl-3.0.html.
 
 Built with [meow](https://github.com/sqmrak/meow) by [@sqmrak](https://github.com/sqmrak).
 
-The source code corresponding to the distributed build is available in the
-HAmini repository named at https://github.com/bmarcnhii1-max/HAmini (RU/EN) or
-https://github.com/blahyyok-netizen/HAmini (UK/EN).
+The source code corresponding to the distributed build is available in this
+HAmini repository: https://github.com/bmarcnhii1-max/HAmini .
 
 ## Build tools
 
