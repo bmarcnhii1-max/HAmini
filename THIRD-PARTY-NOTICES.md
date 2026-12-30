@@ -5,6 +5,8 @@ HAmini is licensed under the GNU General Public License, version 3 only
 The full license text is included as LICENSE (installed as LICENSE-HAmini in the
 IPA) and is available at https://www.gnu.org/licenses/gpl-3.0.html.
 
+Built with [meow](https://github.com/sqmrak/meow) by [@sqmrak](https://github.com/sqmrak).
+
 The source code corresponding to the distributed build is available in the
 HAmini repository named at https://github.com/bmarcnhii1-max/HAmini (RU/EN) or
 https://github.com/blahyyok-netizen/HAmini (UK/EN).

@@ -21,4 +21,6 @@ HAmini — свободная программа под GNU GPL v3.0 без га
 
 Сборщик [Meow](https://github.com/sqmrak/meow) распространяется по GPL-3.0-only, но является отдельным инструментом и не входит в IPA. Использованная ревизия и уведомления сторонних компонентов перечислены в [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
+Built with [meow](https://github.com/sqmrak/meow) by [@sqmrak](https://github.com/sqmrak).
+
 [Сборка и зависимости](README.en.md)

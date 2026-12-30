@@ -8,6 +8,8 @@ HAmini is free software licensed under the GNU General Public License, version 3
 
 The build tool [Meow](https://github.com/sqmrak/meow) is also GPL-3.0-only. It is a separate compiler and packager; its code is not part of the IPA. The pinned commit used for this build and the full license links for Meow, Yoko, SocketRocket and Chromium are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
+Built with [meow](https://github.com/sqmrak/meow) by [@sqmrak](https://github.com/sqmrak).
+
 ## Build
 
 Use Linux or WSL with [Meow](https://github.com/sqmrak/meow), its iPhoneOS 9.2 SDK, a C compiler, Python 3, unzip, sha256sum, lipo and ldid. Extract the [Yoko 1.4.0 stable SDK](https://github.com/sqmrak/yoko/releases/download/v1.4.0-stable/Yoko-v1.4.0-stable-sdk.zip) outside the checkout. Point `YOKO` to the folder containing `YKWebView.h` and `SHA256SUMS`, `TOOLCHAIN_BIN` to the directory with lipo and ldid, and `MEOW` to the Meow executable. The corresponding source of Meow is at https://github.com/sqmrak/meow/tree/b45e821a9e807abef6941fddb94f40f351390caa and Yoko's at https://github.com/sqmrak/yoko/tree/v1.4.0-stable .
