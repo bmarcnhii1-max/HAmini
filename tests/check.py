@@ -32,8 +32,16 @@ with ZipFile("build/HAmini.ipa") as archive:
         for key in ("reconnect","expiredSession","connecting","importDashboard","noDashCards","dashboard"):
             assert strings[locale].get(key),key
     assert b"setImage:" in b, "no tab images"
-    for item in ("Frameworks/libyoko.dylib","icudtl.dat","content_shell.pak","NOTICE","LICENSE-Chromium","Chromium-credits.html"):
+    for item in ("Frameworks/libyoko.dylib","icudtl.dat","content_shell.pak","NOTICE","LICENSE-Chromium","Chromium-credits.html","LICENSE-HAmini","THIRD-PARTY-NOTICES.txt"):
         assert archive.getinfo(root+item).file_size>0,item
+    license_text=archive.read(root+"LICENSE-HAmini")
+    assert b"GNU GENERAL PUBLIC LICENSE" in license_text and b"Version 3, 29 June 2007" in license_text
+    notices=archive.read(root+"THIRD-PARTY-NOTICES.txt")
+    for marker in (b"GPL-3.0-only",b"https://github.com/sqmrak/meow/tree/b45e821a9e807abef6941fddb94f40f351390caa",b"https://github.com/sqmrak/yoko/tree/v1.4.0-stable"):
+        assert marker in notices,marker
+    legal_url=strings[primary]["sourceCode"].encode()
+    assert legal_url in archive.read(root+"local.json") and b"openLegal" in b
+    assert b"THIRD-PARTY-NOTICES.txt" in b and b"LICENSE-HAmini" in b
     for marker in (b"/auth/authorize",b"/auth/token",b"/api/states",b"YKWebView"):
         assert marker in b,marker
     assert struct.unpack_from("<III",b)==(0xfeedface,12,9)

@@ -789,12 +789,42 @@ static void haNormalizeCards(NSArray *cards,NSInteger depth,NSMutableArray *out)
  self.filter=t;
  if(self.table) [self.table reloadData];
 }
+-(void)closeLegal{
+ [self dismissViewControllerAnimated:YES completion:nil];
+}
+-(void)openLegal{
+ UIViewController *vc=[[UIViewController alloc] init];
+ vc.title=word(@"about");
+ vc.view.backgroundColor=cBg();
+ UITextView *text=[[UITextView alloc] initWithFrame:CGRectMake(12,12,vc.view.bounds.size.width-24,vc.view.bounds.size.height-24)];
+ text.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+ text.editable=NO;text.backgroundColor=cBg();text.textColor=cInk();text.font=[UIFont systemFontOfSize:13];
+ NSMutableString *body=[NSMutableString stringWithFormat:@"%@\n\n",word(@"legalHeader")];
+ for(NSString *name in [NSArray arrayWithObjects:@"LICENSE-HAmini",@"THIRD-PARTY-NOTICES.txt",nil]){
+  NSString *path=[[NSBundle mainBundle] pathForResource:[name stringByDeletingPathExtension] ofType:[name pathExtension]];
+  NSString *part=path?[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL]:nil;
+  if(part.length)[body appendFormat:@"\n\n--- %@ ---\n\n%@",name,part];
+ }
+ text.text=body;
+ [vc.view addSubview:text];
+ vc.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc] initWithTitle:word(@"back") style:UIBarButtonItemStyleBordered target:self action:@selector(closeLegal)];
+ UINavigationController *nav=[[UINavigationController alloc] initWithRootViewController:vc];
+ nav.modalPresentationStyle=UIModalPresentationFormSheet;
+ [self presentViewController:nav animated:YES completion:nil];
+}
 -(UIViewController*)settingsView{
  UIViewController *vc=[[UIViewController alloc] init];
  vc.title=word(@"settings");
  vc.view.backgroundColor=cBg();
  CGFloat w=self.view.bounds.size.width/(hasStandby()?2:1);
  makeLabel(vc.view,CGRectMake(16,20,w-32,26),word(@"language"),18,cInk());
+ UIButton *about=[UIButton buttonWithType:UIButtonTypeCustom];
+ about.frame=CGRectMake(w-128,16,112,32);about.autoresizingMask=UIViewAutoresizingFlexibleLeftMargin;
+ [about setTitle:word(@"about") forState:UIControlStateNormal];
+ [about setTitleColor:cAccent() forState:UIControlStateNormal];
+ about.titleLabel.font=[UIFont systemFontOfSize:14];
+ [about addTarget:self action:@selector(openLegal) forControlEvents:UIControlEventTouchUpInside];
+ [vc.view addSubview:about];
  UISegmentedControl *lang=[[UISegmentedControl alloc] initWithItems:[NSArray arrayWithObjects:word(@"langLocal"),@"English",nil]];
  lang.frame=CGRectMake(16,52,w-32,40);
  lang.selectedSegmentIndex=[langCode() isEqualToString:@"en"]?1:0;

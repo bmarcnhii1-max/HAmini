@@ -74,7 +74,10 @@
     "authHint": "Логин и пароль или токен доступа",
     "unavailable": "Недоступно",
     "unknown": "Нет данных",
-    "open": "Открыто"
+    "open": "Открыто",
+    "about": "О программе",
+    "sourceCode": "https://github.com/bmarcnhii1-max/HAmini",
+    "legalHeader": "HAmini 2.0 — Copyright (C) 2026 HAmini contributors. Программа распространяется по GNU GPL v3.0 без гарантий. Полный текст лицензии и уведомления сторонних компонентов приведены ниже. Исходный код: https://github.com/bmarcnhii1-max/HAmini"
   },
   "en": {
     "noRoom": "No room",
@@ -147,6 +150,9 @@
     "authHint": "Username and password or access token",
     "unavailable": "Unavailable",
     "unknown": "Unknown",
-    "open": "Open"
+    "open": "Open",
+    "about": "About",
+    "sourceCode": "https://github.com/bmarcnhii1-max/HAmini",
+    "legalHeader": "HAmini 2.0 — Copyright (C) 2026 HAmini contributors. This program is distributed under GNU GPL v3.0 without warranty. The full license and third-party notices are shown below. Source code: https://github.com/bmarcnhii1-max/HAmini"
   }
 }

@@ -26,6 +26,8 @@ unzip -qo build/HAmini.ipa -d "$stage"
 app=$stage/Payload/HAmini.app
 mkdir -p "$app/Frameworks"
 cp build/SocketRocket-0.4.2/LICENSE "$app/LICENSE-SocketRocket"
+cp LICENSE "$app/LICENSE-HAmini"
+cp THIRD-PARTY-NOTICES.md "$app/THIRD-PARTY-NOTICES.txt"
 cp "$yoko"/{content_shell.pak,icudtl.dat,LICENSE,LICENSE-Chromium,Chromium-credits.html,NOTICE} "$app/"
 lib=$app/Frameworks/libyoko.dylib
 lipo "$yoko/libyoko.dylib" -thin armv7 -output "$lib"
