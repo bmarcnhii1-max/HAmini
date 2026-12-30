@@ -97,14 +97,16 @@ static void saveDemoState(Device *d){
  [prefs() setObject:all forKey:@"demoStates"];
  [prefs() synchronize];
 }
+static NSString *liveKey;
 static NSMutableArray *favorites(void){
+ if(liveKey)return [[prefs() objectForKey:liveKey] mutableCopy]?:[NSMutableArray array];
  NSArray *f=[prefs() objectForKey:@"favorites"];
  if(f) return [f mutableCopy];
  NSMutableArray *ids=[NSMutableArray array];
  for(Device *d in demoDevices()) [ids addObject:d.ident];
  return ids;
 }
-static void saveFavorites(NSMutableArray *f){[prefs() setObject:f forKey:@"favorites"];[prefs() synchronize];}
+static void saveFavorites(NSMutableArray *f){[prefs() setObject:f forKey:liveKey?:@"favorites"];[prefs() synchronize];}
 
 static UILabel *makeLabel(UIView *parent,CGRect frame,NSString *text,CGFloat size,UIColor *color){
  UILabel *l=[[UILabel alloc] initWithFrame:frame];
@@ -146,6 +148,8 @@ static NSArray *schedule(void){
 @property(nonatomic) BOOL holding,alertOpen;
 @property(nonatomic,strong) NSDateFormatter *timeFmt,*dateFmt;
 @property(nonatomic,strong) NSMutableArray *devices;
+@property(nonatomic,strong) Login *session;
+@property(nonatomic,strong) NSDate *lastAttempt;
 @property(nonatomic,strong) UITableView *table;
 @property(nonatomic,strong) UISearchBar *search;
 @property(nonatomic,copy) NSString *filter;
@@ -252,12 +256,18 @@ static NSArray *schedule(void){
  if(dev.batteryLevel>=0) pct=(int)(dev.batteryLevel*100+0.5);
  NSString *state=dev.batteryState==UIDeviceBatteryStateCharging?word(@"charging"):dev.batteryState==UIDeviceBatteryStateFull?word(@"charged"):@"";
  self.sbBattery.text=pct<0?@"iPad —":[NSString stringWithFormat:@"iPad %d%% %@",pct,state];
+ if(self.session){self.sbWeather.text=@"";return;}
  for(Device *d in self.devices)
   if([d.ident isEqualToString:@"sensor.temp"])
     self.sbWeather.text=[NSString stringWithFormat:@"DEMO  ·  %@ %@ °C · %@",word(@"indoor"),d.value,d.detail];
 }
 -(void)clockTick{
  [self updateClock];
+ if(self.session&&!self.presentedViewController&&!self.alertOpen&&!self.session.request&&self.tabs.selectedIndex==0&&
+    (!self.lastAttempt||self.lastAttempt.timeIntervalSinceNow < -10)){
+  self.lastAttempt=[NSDate date];
+  [self.session fetch:nil];
+ }
 }
 -(UIViewController*)homeView{
  UIViewController *vc=[[UIViewController alloc] init];
@@ -267,7 +277,7 @@ static NSArray *schedule(void){
  CGRect bounds=vc.view.bounds;
  UILabel *title=makeLabel(vc.view,CGRectMake(16,14,180,34),@"HAmini",26,cInk());
  title.font=[UIFont boldSystemFontOfSize:26];
- makeLabel(vc.view,CGRectMake(122,24,60,20),@"DEMO",12,cAccent());
+ if(!self.session)makeLabel(vc.view,CGRectMake(122,24,60,20),@"DEMO",12,cAccent());
  UIButton *clock=[UIButton buttonWithType:UIButtonTypeCustom];
  clock.frame=CGRectMake(bounds.size.width-110,10,94,44);
  [clock setTitle:@"--:--" forState:UIControlStateNormal];
@@ -277,7 +287,7 @@ static NSArray *schedule(void){
  clock.userInteractionEnabled=hasStandby();
  if(hasStandby()) [clock addTarget:self action:@selector(showStandby:) forControlEvents:UIControlEventTouchUpInside];
  [vc.view addSubview:clock];
- makeLabel(vc.view,CGRectMake(16,50,220,24),[NSString stringWithFormat:@"%@ 5.8 °C",word(@"outdoor")],16,cMuted());
+ makeLabel(vc.view,CGRectMake(16,50,bounds.size.width-32,24),self.session?[NSString stringWithFormat:@"%@ · %lu",word(@"snapshot"),(unsigned long)self.devices.count]:[NSString stringWithFormat:@"%@ 5.8 °C",word(@"outdoor")],16,cMuted());
  UIScrollView *scroll=[[UIScrollView alloc] initWithFrame:CGRectMake(0,86,bounds.size.width,bounds.size.height-86)];
  scroll.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
  [vc.view addSubview:scroll];
@@ -310,6 +320,7 @@ static NSArray *schedule(void){
  return vc;
 }
 -(NSString*)displayValue:(Device*)d{
+ if(self.session)return [NSString stringWithFormat:@"%@ %@",d.value,d.detail];
  if([d.kind isEqualToString:@"sensor"]){
   if([d.ident isEqualToString:@"sensor.temp"]) return [NSString stringWithFormat:@"%@ °C · %@",d.value,d.detail];
   return [d.value isEqualToString:@"closed"]?word(@"closed"):d.value;
@@ -323,6 +334,7 @@ static NSArray *schedule(void){
  int i=(int)b.tag-1000;
  if(i<0||i>=(int)self.devices.count) return;
  Device *d=[self.devices objectAtIndex:i];
+ if(self.session.request)return;
  self.alertOpen=YES;
  if(!d.toggleable){
   UIAlertView *a=[[UIAlertView alloc] initWithTitle:word(d.nameKey) message:[self displayValue:d] delegate:self cancelButtonTitle:word(@"ok") otherButtonTitles:nil];
@@ -340,6 +352,11 @@ static NSArray *schedule(void){
  if(idx==1&&a.tag>=2000){
   int i=(int)a.tag-2000;
   Device *d=[self.devices objectAtIndex:i];
+  if(self.session){
+   if(canSwitch(d.kind.UTF8String,d.value.UTF8String,-self.session.updated.timeIntervalSinceNow))self.session.command=d;
+   else [[[UIAlertView alloc]initWithTitle:word(@"snapshot") message:word(@"retryState") delegate:nil cancelButtonTitle:word(@"ok") otherButtonTitles:nil] show];
+   [self.session fetch:nil];return;
+  }
   BOOL on=[d.value isEqualToString:@"on"];
   d.value=on?@"off":@"on";
   if([d.detail hasSuffix:@" W"]) d.detail=on?@"0 W":([d.ident isEqualToString:@"light.lamp"]?@"12 W":@"24 W");
@@ -394,6 +411,20 @@ static NSArray *schedule(void){
  if([favs containsObject:d.ident]) [favs removeObject:d.ident]; else [favs addObject:d.ident];
  saveFavorites(favs);
  [t reloadData];
+ [self refreshHome];
+}
+-(void)refreshHome{
+ UIViewController *old=[self.tabs.viewControllers objectAtIndex:0];
+ UIViewController *home=[self homeView];
+ home.tabBarItem=old.tabBarItem;
+ UIScrollView *before=(id)old.view.subviews.lastObject,*after=(id)home.view.subviews.lastObject;
+ if([before isKindOfClass:UIScrollView.class]&&[after isKindOfClass:UIScrollView.class])
+  after.contentOffset=CGPointMake(0,MAX(0,MIN(before.contentOffset.y,after.contentSize.height-after.bounds.size.height)));
+ NSMutableArray *tabs=[self.tabs.viewControllers mutableCopy];
+ [tabs replaceObjectAtIndex:0 withObject:home];
+ NSUInteger index=self.tabs.selectedIndex;
+ self.tabs.viewControllers=tabs;self.tabs.selectedIndex=index;
+ [self updateClock];
 }
 -(void)searchBar:(UISearchBar*)s textDidChange:(NSString*)t{
  self.filter=t;
@@ -495,11 +526,14 @@ static NSArray *schedule(void){
  [self rebuildTabs];
 }
 -(void)resetOnboarding{
+ [self.session clear];self.session.loaded=nil;self.session=nil;liveKey=nil;
+ self.devices=demoDevices();
  [prefs() setBool:NO forKey:@"onboarded"];
  [prefs() synchronize];
  [self showOnboarding];
 }
 -(void)logout{
+ if(self.session){[self resetOnboarding];return;}
  [prefs() removeObjectForKey:@"demoStates"];
  [prefs() removeObjectForKey:@"favorites"];
  [prefs() synchronize];
@@ -526,6 +560,7 @@ static NSArray *schedule(void){
  self.view.backgroundColor=cBg();
  NSData *data=[NSData dataWithContentsOfFile:[[NSBundle mainBundle] pathForResource:@"local" ofType:@"json"]];
  WORDS=[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+ if([prefs() boolForKey:@"liveLogin"])[prefs() setBool:NO forKey:@"onboarded"];
  self.devices=demoDevices();
  if(hasStandby()) [[UIDevice currentDevice] setBatteryMonitoringEnabled:YES];
  self.timeFmt=[self makeFmt:@"HH:mm" locale:@"en_US_POSIX"];
@@ -603,7 +638,7 @@ static NSArray *schedule(void){
   UIScrollView *sv=[[UIScrollView alloc] initWithFrame:CGRectMake(0,150,w,self.view.bounds.size.height-280)];
   sv.autoresizingMask=UIViewAutoresizingFlexibleHeight;
   [self.view addSubview:sv];
-  NSArray *all=demoDevices();
+  NSArray *all=self.root.devices;
   for(int i=0;i<(int)all.count;i++){
    Device *d=[all objectAtIndex:i];
    BOOL on=[favs containsObject:d.ident];
@@ -644,17 +679,38 @@ static NSArray *schedule(void){
 -(void)next{self.step++;[self render];}
 -(void)connectHA{
  Login *login=[Login new];
+ __weak Login *weakLogin=login;
+ __weak Onboard *wizard=self;
+ __weak Root *root=self.root;
+ login.loaded=^(NSMutableArray *rows){
+  Login *client=weakLogin;
+  if(!client)return;
+  root.devices=rows;
+  if(root.session==client){
+   [root.table reloadData];[root refreshHome];return;
+  }
+  root.session=client;
+  liveKey=[@"favorites:" stringByAppendingString:client.origin];
+  [client dismissViewControllerAnimated:YES completion:^{[wizard next];}];
+ };
  [self presentViewController:login animated:YES completion:nil];
 }
--(void)backStep{if(self.step>0){self.step--;}[self render];}
+-(void)backStep{
+ if(self.step==3&&self.root.session){
+  [self.root.session clear];self.root.session.loaded=nil;self.root.session=nil;liveKey=nil;
+  self.root.devices=demoDevices();
+ }
+ if(self.step>0){self.step--;}[self render];
+}
 -(void)toggleDevice:(UIButton*)b{
- Device *d=[demoDevices() objectAtIndex:b.tag];
+ Device *d=[self.root.devices objectAtIndex:b.tag];
  NSMutableArray *favs=favorites();
  if([favs containsObject:d.ident]) [favs removeObject:d.ident]; else [favs addObject:d.ident];
  saveFavorites(favs);
  [self render];
 }
 -(void)finish{
+ [prefs() setBool:self.root.session!=nil forKey:@"liveLogin"];
  [prefs() setBool:YES forKey:@"onboarded"];
  [prefs() synchronize];
  [self.root finishOnboarding];

@@ -1,6 +1,9 @@
 #include <assert.h>
 #include "../src/Core.h"
 int main(void){
+ assert(canSwitch("input_boolean","off",0));
+ assert(localIPv4("127.0.0.1")&&localIPv4("10.0.2.2")&&localIPv4("172.31.0.1"));
+ assert(!localIPv4("172.32.0.1")&&!localIPv4("010.0.0.1")&&!localIPv4("10.1.1.1.example")&&!localIPv4("10.256.0.1"));
  assert(daytime(480,480,1320)&&!daytime(1320,480,1320));
  assert(daytime(30,1380,120)&&!daytime(120,1380,120));
  assert(!canSwitch("sensor","on",2)&&canSwitch("light","off",1));

@@ -12,4 +12,6 @@ Run `bash scripts/build.sh`. The script verifies the pinned SDK manifest, builds
 
 Use a disposable test account. In setup choose Home Assistant, enter the HTTPS origin including any custom port, then select Yoko for the server's sign-in page or supply a long-lived token. The token field is optional for Yoko. Only use a trusted server. The browser runs in the app process and may retain site data.
 
-This experimental build uses a same-origin `/robots.txt` callback. Avoid logging query strings at the server or proxy. Native HTTPS requests must pass the device's own certificate checks even if Yoko can display the site. The result is a read-only snapshot; returning to setup does not retain the API token. The separate simulated home is a development fixture.
+Build 24 accepts HTTP on private and loopback IPv4 addresses after confirmation. Use only disposable credentials in an isolated lab: HTTP exposes credentials and commands. The experimental browser flow uses a same-origin `/robots.txt` callback. Avoid logging query strings. Native HTTPS requests must pass the device's own certificate checks.
+
+Select favorite entities after sign-in. Dashboard cards request states every ten seconds and support confirmed on/off commands for lights, fans, switches and input booleans. Commands require a snapshot less than 15 seconds old. Tokens remain in memory until logout or app termination. Registry grouping and native end-to-end testing are pending. The separate simulated home is a development fixture.

@@ -1,12 +1,13 @@
 {
  "_meta": {"primary": "ru", "dateLocale": "ru_RU"},
  "ru": {
+  "retryState":"Обновляю данные. Повторите команду после обновления.",
   "passwordLogin":"Войти через Yoko","loginError":"Ошибка входа или сети","snapshot":"Снимок состояний",
   "dayLevel":"Яркость днём","nightLevel":"Яркость ночью","dayStart":"Начало дня","nightStart":"Начало ночи","delay":"Бездействие (сек.)","panel":"Не блокировать экран","different":"Укажите разное время для дня и ночи",
   "chooseLanguage": "Выберите язык", "langLocal": "Русский",
   "appearance": "Оформление", "light": "Светлая", "dark": "Тёмная",
   "connection": "Подключение", "serverUrl": "Адрес Home Assistant", "token": "Токен доступа",
-  "demoMode": "Автономное демо", "httpWarning": "Только просмотр. HTTP не шифрует токен: используйте только домашнюю сеть.",
+  "demoMode": "Автономное демо", "httpWarning": "HTTP передаёт пароль, токен и команды без шифрования. Продолжайте только в доверенной сети.",
   "yourDevices": "Ваши устройства", "continueBtn": "Продолжить", "done": "Готово", "back": "Назад",
   "home": "Дом", "devicesTab": "Устройства", "settings": "Настройки",
   "language": "Язык", "theme": "Тема", "standbyNow": "Режим ожидания сейчас",
@@ -21,12 +22,13 @@
   "room_living": "Гостиная", "room_kitchen": "Кухня", "room_hall": "Прихожая"
  },
  "en": {
+  "retryState":"Refreshing states. Retry after the update.",
   "passwordLogin":"Sign in via Yoko","loginError":"Login or network error","snapshot":"State snapshot",
   "dayLevel":"Day brightness","nightLevel":"Night brightness","dayStart":"Day starts","nightStart":"Night starts","delay":"Idle time (sec)","panel":"Keep display awake","different":"Day and night must start at different times",
   "chooseLanguage": "Choose a language", "langLocal": "Русский",
   "appearance": "Appearance", "light": "Light", "dark": "Dark",
   "connection": "Connection", "serverUrl": "Home Assistant URL", "token": "Access token",
-  "demoMode": "Offline demo", "httpWarning": "Read only here. HTTP does not encrypt your token: use a trusted home network only.",
+  "demoMode": "Offline demo", "httpWarning": "HTTP sends passwords, tokens and commands without encryption. Continue only on a trusted network.",
   "yourDevices": "Your devices", "continueBtn": "Continue", "done": "Done", "back": "Back",
   "home": "Home", "devicesTab": "Devices", "settings": "Settings",
   "language": "Language", "theme": "Theme", "standbyNow": "Standby now",
