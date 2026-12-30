@@ -1,0 +1,10 @@
+build/
+.meow/
+*.ipa
+*.p12
+*.mobileprovision
+*.log
+*.env
+Login.txt
+__pycache__/
+.DS_Store

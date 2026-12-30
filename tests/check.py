@@ -1,0 +1,25 @@
+from pathlib import Path
+from zipfile import ZipFile
+import json, plistlib, struct, re
+with ZipFile("build/HAmini.ipa") as archive:
+    assert archive.testzip() is None
+    root="Payload/HAmini.app/"
+    info=plistlib.loads(archive.read(root+"Info.plist"))
+    assert sorted(info["UIDeviceFamily"])==[1,2]
+    assert info["MinimumOSVersion"]=="5.0"
+    b=archive.read(root+"HAmini")
+    assert struct.unpack_from("<III",b)==(0xfeedface,12,9)
+    cursor=28
+    cmds={}
+    for _ in range(struct.unpack_from("<I",b,16)[0]):
+        cmd,size,x,y=struct.unpack_from("<4I",b,cursor)
+        cmds[cmd]=(x,y)
+        cursor+=size
+    assert cmds[0x25][0]==0x50000
+    assert b[cmds[0x1d][0]:][:4]==bytes.fromhex("fade0cc0")
+    for name in archive.namelist():
+        assert not name.endswith("Login.txt")
+        assert not re.search(rb"eyJ[\w-]{15,}\.|192\.168\.\d+\.\d+|gh[pousr]_\w{20}",archive.read(name))
+    for bad in (b"NSURLSession",b"UIAlertController",b"objectForKeyedSubscript:",b"monospacedDigitSystemFont"):
+        assert bad not in b,bad
+    print(info["CFBundleIdentifier"],info["CFBundleVersion"],"signed ARMv7 iOS 5.0")
