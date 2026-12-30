@@ -1,6 +1,7 @@
 {
  "_meta": {"primary": "ru", "dateLocale": "ru_RU"},
  "ru": {
+  "dayLevel":"Яркость днём","nightLevel":"Яркость ночью","dayStart":"Начало дня","nightStart":"Начало ночи","delay":"Бездействие (сек.)","panel":"Не блокировать экран","different":"Укажите разное время для дня и ночи",
   "chooseLanguage": "Выберите язык", "langLocal": "Русский",
   "appearance": "Оформление", "light": "Светлая", "dark": "Тёмная",
   "connection": "Подключение", "serverUrl": "Адрес Home Assistant", "token": "Токен доступа",
@@ -19,6 +20,7 @@
   "room_living": "Гостиная", "room_kitchen": "Кухня", "room_hall": "Прихожая"
  },
  "en": {
+  "dayLevel":"Day brightness","nightLevel":"Night brightness","dayStart":"Day starts","nightStart":"Night starts","delay":"Idle time (sec)","panel":"Keep display awake","different":"Day and night must start at different times",
   "chooseLanguage": "Choose a language", "langLocal": "Русский",
   "appearance": "Appearance", "light": "Light", "dark": "Dark",
   "connection": "Connection", "serverUrl": "Home Assistant URL", "token": "Access token",

@@ -123,6 +123,10 @@ static UILabel *makeLabel(UIView *parent,CGRect frame,NSString *text,CGFloat siz
 }
 @end
 
+static NSArray *schedule(void){
+ NSArray *a=[prefs() arrayForKey:@"standbySchedule"];
+ return a.count==5?a:@[@18,@5,@480,@1320,@60];
+}
 @class Root;
 @interface Onboard : UIViewController
 @property(nonatomic,weak) Root *root;
@@ -135,6 +139,9 @@ static UILabel *makeLabel(UIView *parent,CGRect frame,NSString *text,CGFloat siz
 @property(nonatomic,strong) UILabel *sbTime,*sbDate,*sbWeather,*sbBattery;
 @property(nonatomic,strong) NSTimer *idleTimer,*clockTimer;
 @property(nonatomic) CGFloat beforeBrightness;
+@property(nonatomic,strong) NSDate *sleepStart;
+@property(nonatomic,strong) UILabel *wakeHint;
+@property(nonatomic) BOOL holding,alertOpen;
 @property(nonatomic,strong) NSDateFormatter *timeFmt,*dateFmt;
 @property(nonatomic,strong) NSMutableArray *devices;
 @property(nonatomic,strong) UITableView *table;
@@ -144,7 +151,17 @@ static UILabel *makeLabel(UIView *parent,CGRect frame,NSString *text,CGFloat siz
 
 @implementation Root
 -(BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)o{
- return UI_USER_INTERFACE_IDIOM()==UIUserInterfaceIdiomPad?UIInterfaceOrientationIsLandscape(o):o==UIInterfaceOrientationPortrait;
+ return UIInterfaceOrientationIsLandscape(o);
+}
+-(void)viewDidLayoutSubviews{
+ [super viewDidLayoutSubviews];
+ CGSize size=self.view.bounds.size;
+ if(size.width<=size.height||!self.tabs)return;
+ if(self.tabs.view.tag!=(NSInteger)size.width){
+  self.tabs.view.tag=(NSInteger)size.width;
+  self.tabs.view.frame=self.view.bounds;
+  [self rebuildTabs];
+ }
 }
 -(NSDateFormatter*)makeFmt:(NSString*)f locale:(NSString*)loc{
  NSDateFormatter *df=[[NSDateFormatter alloc] init];
@@ -166,22 +183,29 @@ static UILabel *makeLabel(UIView *parent,CGRect frame,NSString *text,CGFloat siz
  b.frame=self.standby.bounds; b.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
  [b addTarget:self action:@selector(wake) forControlEvents:UIControlEventTouchUpInside];
  [self.standby addSubview:b];
- self.sbBattery=[self nightLabel:CGRectMake(20,16,280,30) size:16 color:col(0x95b0a5)];
- self.sbBattery.textAlignment=NSTextAlignmentLeft;
- self.sbTime=[self nightLabel:CGRectMake(20,120,280,110) size:84 color:col(0xd2e4dc)];
- self.sbTime.font=[UIFont systemFontOfSize:84];
- self.sbDate=[self nightLabel:CGRectMake(20,240,280,40) size:26 color:col(0x95b0a5)];
- self.sbWeather=[self nightLabel:CGRectMake(20,310,280,40) size:22 color:col(0xa4d8c6)];
- makeLabel(self.standby,CGRectMake(20,420,280,30),word(@"tapToWake"),14,col(0x789189)).textAlignment=NSTextAlignmentCenter;
+ self.sbBattery=[self nightLabel:CGRectZero size:21 color:col(0x95b0a5)];
+ self.sbTime=[self nightLabel:CGRectZero size:180 color:col(0xd2e4dc)];
+ self.sbDate=[self nightLabel:CGRectZero size:36 color:col(0x95b0a5)];
+ self.sbWeather=[self nightLabel:CGRectZero size:40 color:col(0xa4d8c6)];
+ self.wakeHint=[self nightLabel:CGRectZero size:18 color:col(0x789189)];
  [self.view addSubview:self.standby];
 }
 -(void)showStandby:(id)sender{
  if(self.standby&&!self.standby.hidden) return;
- if(self.presentedViewController) return;
+ if(self.presentedViewController||self.alertOpen||self.search.isFirstResponder) { [self armIdle];return; }
+ [self.idleTimer invalidate];
+ self.sleepStart=[NSDate date];
+ CGFloat w=self.view.bounds.size.width-84,h=self.view.bounds.size.height;
+ self.sbTime.transform=self.sbDate.transform=CGAffineTransformIdentity;
+ self.sbBattery.frame=CGRectMake(42,26,w,38);
+ self.sbTime.frame=CGRectMake(42,h*.15,w,210);
+ self.sbDate.frame=CGRectMake(42,h*.15+220,w,52);
+ self.sbWeather.frame=CGRectMake(42,h*.64,w,60);
+ self.wakeHint.frame=CGRectMake(42,h-73,w,36);
+ self.wakeHint.text=word(@"tapToWake");
  self.beforeBrightness=[UIScreen mainScreen].brightness;
- [self updateClock];
  self.standby.hidden=NO;
- [UIScreen mainScreen].brightness=self.beforeBrightness<0.18?self.beforeBrightness:0.18;
+ [self updateClock];
  [self.standby.superview bringSubviewToFront:self.standby];
 }
 -(void)wake{
@@ -192,14 +216,25 @@ static UILabel *makeLabel(UIView *parent,CGRect frame,NSString *text,CGFloat siz
 }
 -(void)armIdle{
  [self.idleTimer invalidate]; self.idleTimer=nil;
- if(self.standby.hidden)
-  self.idleTimer=[NSTimer scheduledTimerWithTimeInterval:60 target:self selector:@selector(showStandby:) userInfo:nil repeats:NO];
+ if(self.standby.hidden&&!self.holding&&UIApplication.sharedApplication.applicationState==UIApplicationStateActive)
+  self.idleTimer=[NSTimer scheduledTimerWithTimeInterval:[[schedule() objectAtIndex:4] doubleValue] target:self selector:@selector(showStandby:) userInfo:nil repeats:NO];
 }
--(void)onTouch{
+-(void)onTouch:(NSNotification*)note{
+ self.holding=[note.object boolValue];
  if(self.standby.hidden) [self armIdle];
 }
 -(void)updateClock{
  NSDate *now=[NSDate date];
+ if(self.standby&&!self.standby.hidden){
+  NSArray *a=schedule();
+  NSDateComponents *p=[[NSCalendar currentCalendar] components:NSHourCalendarUnit|NSMinuteCalendarUnit fromDate:now];
+  BOOL day=daytime(p.hour*60+p.minute,[[a objectAtIndex:2]intValue],[[a objectAtIndex:3]intValue]);
+  CGFloat target=dimLevel(self.beforeBrightness,[[a objectAtIndex:day?0:1]intValue]);
+  if(fabs(UIScreen.mainScreen.brightness-target)>.001) UIScreen.mainScreen.brightness=target;
+  int slot=shiftSlot((unsigned)MAX(0,[now timeIntervalSinceDate:self.sleepStart]));
+  CGFloat x[]={0,24,-20,-12},y[]={0,-12,8,-8};
+  self.sbTime.transform=self.sbDate.transform=CGAffineTransformMakeTranslation(x[slot],y[slot]);
+ }
  self.timeFmt.timeZone=[NSTimeZone localTimeZone];
  self.dateFmt.timeZone=[NSTimeZone localTimeZone];
  NSString *t=[self.timeFmt stringFromDate:now];
@@ -209,12 +244,12 @@ static UILabel *makeLabel(UIView *parent,CGRect frame,NSString *text,CGFloat siz
  if(clockBtn) [clockBtn setTitle:t forState:UIControlStateNormal];
  UIDevice *dev=[UIDevice currentDevice];
  int pct=-1;
- if(dev.batteryMonitoringEnabled||YES) pct=(int)(dev.batteryLevel*100+0.5);
+ if(dev.batteryLevel>=0) pct=(int)(dev.batteryLevel*100+0.5);
  NSString *state=dev.batteryState==UIDeviceBatteryStateCharging?word(@"charging"):dev.batteryState==UIDeviceBatteryStateFull?word(@"charged"):@"";
  self.sbBattery.text=pct<0?@"iPad —":[NSString stringWithFormat:@"iPad %d%% %@",pct,state];
  for(Device *d in self.devices)
   if([d.ident isEqualToString:@"sensor.temp"])
-   self.sbWeather.text=[NSString stringWithFormat:@"%@ %@ · %@",word(@"indoor"),d.value,d.detail];
+    self.sbWeather.text=[NSString stringWithFormat:@"DEMO  ·  %@ %@ °C · %@",word(@"indoor"),d.value,d.detail];
 }
 -(void)clockTick{
  [self updateClock];
@@ -223,6 +258,7 @@ static UILabel *makeLabel(UIView *parent,CGRect frame,NSString *text,CGFloat siz
  UIViewController *vc=[[UIViewController alloc] init];
  vc.title=word(@"home");
  vc.view.backgroundColor=cBg();
+ vc.view.frame=self.view.bounds;
  CGRect bounds=vc.view.bounds;
  UILabel *title=makeLabel(vc.view,CGRectMake(16,14,180,34),@"HAmini",26,cInk());
  title.font=[UIFont boldSystemFontOfSize:26];
@@ -281,8 +317,9 @@ static UILabel *makeLabel(UIView *parent,CGRect frame,NSString *text,CGFloat siz
  int i=(int)b.tag-1000;
  if(i<0||i>=(int)self.devices.count) return;
  Device *d=[self.devices objectAtIndex:i];
+ self.alertOpen=YES;
  if(!d.toggleable){
-  UIAlertView *a=[[UIAlertView alloc] initWithTitle:word(d.nameKey) message:[self displayValue:d] delegate:nil cancelButtonTitle:word(@"ok") otherButtonTitles:nil];
+  UIAlertView *a=[[UIAlertView alloc] initWithTitle:word(d.nameKey) message:[self displayValue:d] delegate:self cancelButtonTitle:word(@"ok") otherButtonTitles:nil];
   [a show];
   return;
  }
@@ -293,6 +330,7 @@ static UILabel *makeLabel(UIView *parent,CGRect frame,NSString *text,CGFloat siz
  [a show];
 }
 -(void)alertView:(UIAlertView*)a clickedButtonAtIndex:(NSInteger)idx{
+ self.alertOpen=NO;[self armIdle];
  if(idx==1&&a.tag>=2000){
   int i=(int)a.tag-2000;
   Device *d=[self.devices objectAtIndex:i];
@@ -306,12 +344,13 @@ static UILabel *makeLabel(UIView *parent,CGRect frame,NSString *text,CGFloat siz
 -(UIViewController*)devicesView{
  UIViewController *vc=[[UIViewController alloc] init];
  vc.title=word(@"devicesTab");
+ vc.view.frame=self.view.bounds;
  vc.view.backgroundColor=cBg();
  self.search=[[UISearchBar alloc] initWithFrame:CGRectMake(0,0,self.view.bounds.size.width,44)];
  self.search.delegate=self;
  self.search.placeholder=word(@"search");
  [vc.view addSubview:self.search];
- self.table=[[UITableView alloc] initWithFrame:CGRectMake(0,44,self.view.bounds.size.width,self.view.bounds.size.height-44-49) style:UITableViewStylePlain];
+ self.table=[[UITableView alloc] initWithFrame:CGRectMake(0,44,self.view.bounds.size.width,self.view.bounds.size.height-44) style:UITableViewStylePlain];
  self.table.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
  self.table.delegate=self; self.table.dataSource=self;
  self.table.backgroundColor=cBg();
@@ -358,7 +397,7 @@ static UILabel *makeLabel(UIView *parent,CGRect frame,NSString *text,CGFloat siz
  UIViewController *vc=[[UIViewController alloc] init];
  vc.title=word(@"settings");
  vc.view.backgroundColor=cBg();
- CGFloat w=self.view.bounds.size.width;
+ CGFloat w=self.view.bounds.size.width/2;
  makeLabel(vc.view,CGRectMake(16,20,w-32,26),word(@"language"),18,cInk());
  UISegmentedControl *lang=[[UISegmentedControl alloc] initWithItems:[NSArray arrayWithObjects:word(@"langLocal"),@"English",nil]];
  lang.frame=CGRectMake(16,52,w-32,40);
@@ -388,7 +427,51 @@ static UILabel *makeLabel(UIView *parent,CGRect frame,NSString *text,CGFloat siz
  [logout setTitle:word(@"logout") forState:UIControlStateNormal];
  [logout addTarget:self action:@selector(logout) forControlEvents:UIControlEventTouchUpInside];
  [vc.view addSubview:logout];
+ NSArray *keys=@[@"dayLevel",@"nightLevel",@"dayStart",@"nightStart",@"delay"];
+ for(int i=0;i<5;i++){
+  CGFloat y=56+i*64;
+  makeLabel(vc.view,CGRectMake(w+16,y,w-248,40),word([keys objectAtIndex:i]),18,cInk());
+  UILabel *label=makeLabel(vc.view,CGRectMake(2*w-222,y,90,40),@"",19,cAccent());
+  label.tag=600+i;
+  UIStepper *step=[[UIStepper alloc]initWithFrame:CGRectMake(2*w-118,y+5,94,30)];
+  step.tag=500+i;
+  step.maximumValue=i<2?100:i<4?1425:1800;
+  step.minimumValue=i<2?1:i<4?0:15;
+  step.stepValue=i<2?1:15;
+  step.wraps=i==2||i==3;
+  step.value=[[schedule() objectAtIndex:i] doubleValue];
+  [vc.view addSubview:step];
+  [self describeStep:step];
+  [step addTarget:self action:@selector(changeStep:) forControlEvents:UIControlEventValueChanged];
+ }
+ makeLabel(vc.view,CGRectMake(w+16,376,w-156,42),word(@"panel"),18,cInk());
+ UISwitch *panel=[[UISwitch alloc]initWithFrame:CGRectMake(2*w-118,380,94,30)];
+ panel.on=[prefs() boolForKey:@"panel"];
+ [panel addTarget:self action:@selector(panelChanged:) forControlEvents:UIControlEventValueChanged];
+ [vc.view addSubview:panel];
  return vc;
+}
+-(void)panelChanged:(UISwitch*)sender{
+ [prefs() setBool:sender.on forKey:@"panel"];
+ UIApplication.sharedApplication.idleTimerDisabled=sender.on;
+}
+-(void)describeStep:(UIStepper*)s{
+ int n=s.value,i=s.tag-500;
+ UILabel *label=(UILabel*)[s.superview viewWithTag:s.tag+100];
+ label.text=i<2?[NSString stringWithFormat:@"%d %%",n]:i<4?[NSString stringWithFormat:@"%02d:%02d",n/60,n%60]:[NSString stringWithFormat:@"%d",n];
+}
+-(void)changeStep:(UIStepper*)s{
+ NSMutableArray *a=[schedule() mutableCopy];
+ NSInteger i=s.tag-500;
+ if((i==2||i==3)&&s.value==[[a objectAtIndex:5-i] doubleValue]){
+  s.value=[[a objectAtIndex:i] doubleValue];
+  self.alertOpen=YES;
+  [[[UIAlertView alloc]initWithTitle:word(@"different") message:nil delegate:self cancelButtonTitle:word(@"ok") otherButtonTitles:nil] show];
+  return;
+ }
+ [a replaceObjectAtIndex:i withObject:@((int)s.value)];
+ [prefs() setObject:a forKey:@"standbySchedule"];
+ [self describeStep:s];[self armIdle];
 }
 -(void)langChanged:(UISegmentedControl*)s{
  NSDictionary *meta=[WORDS objectForKey:@"_meta"];
@@ -415,6 +498,7 @@ static UILabel *makeLabel(UIView *parent,CGRect frame,NSString *text,CGFloat siz
 }
 -(void)rebuildTabs{
  if(!self.tabs) return;
+ self.dateFmt=[self makeFmt:@"EEEE, d MMMM" locale:[langCode() isEqualToString:@"en"]?@"en_US":[[WORDS objectForKey:@"_meta"] objectForKey:@"dateLocale"]];
  UIViewController *h=[self homeView];
  UIViewController *d=[self devicesView];
  UIViewController *s=[self settingsView];
@@ -448,7 +532,7 @@ static UILabel *makeLabel(UIView *parent,CGRect frame,NSString *text,CGFloat siz
  [self buildStandby];
  self.clockTimer=[NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(clockTick) userInfo:nil repeats:YES];
  NSNotificationCenter *nc=[NSNotificationCenter defaultCenter];
- [nc addObserver:self selector:@selector(onTouch) name:@"HAMiniTouch" object:nil];
+ [nc addObserver:self selector:@selector(onTouch:) name:@"HAMiniTouch" object:nil];
  [self updateClock];
  [self armIdle];
 }
@@ -467,7 +551,7 @@ static UILabel *makeLabel(UIView *parent,CGRect frame,NSString *text,CGFloat siz
 
 @implementation Onboard
 -(BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)o{
- return UI_USER_INTERFACE_IDIOM()==UIUserInterfaceIdiomPad?UIInterfaceOrientationIsLandscape(o):o==UIInterfaceOrientationPortrait;
+ return UIInterfaceOrientationIsLandscape(o);
 }
 -(UIButton*)bigButton:(NSString*)title frame:(CGRect)f action:(SEL)s selected:(BOOL)sel{
  UIButton *b=[UIButton buttonWithType:UIButtonTypeCustom];
@@ -535,6 +619,13 @@ static UILabel *makeLabel(UIView *parent,CGRect frame,NSString *text,CGFloat siz
  }
 }
 -(void)viewDidLoad{[super viewDidLoad];[self render];}
+-(void)viewDidLayoutSubviews{
+ [super viewDidLayoutSubviews];
+ if(self.view.tag!=(NSInteger)self.view.bounds.size.width){
+  self.view.tag=(NSInteger)self.view.bounds.size.width;
+  [self render];
+ }
+}
 -(void)pickLocal{[prefs() setObject:[[WORDS objectForKey:@"_meta"] objectForKey:@"primary"] forKey:@"language"];[prefs() synchronize];[self render];}
 -(void)pickEnglish{[prefs() setObject:@"en" forKey:@"language"];[prefs() synchronize];[self render];}
 -(void)pickLight{[prefs() setObject:[NSNumber numberWithInteger:0] forKey:@"theme"];[prefs() synchronize];[self render];}
@@ -561,8 +652,12 @@ static UILabel *makeLabel(UIView *parent,CGRect frame,NSString *text,CGFloat siz
 @implementation TouchWindow
 -(void)sendEvent:(UIEvent*)event{
  [super sendEvent:event];
- if(event.type==UIEventTypeTouches)
-  [[NSNotificationCenter defaultCenter] postNotificationName:@"HAMiniTouch" object:nil];
+ if(event.type==UIEventTypeTouches){
+  BOOL holding=NO;
+  for(UITouch *touch in event.allTouches)
+   if(touch.phase!=UITouchPhaseEnded&&touch.phase!=UITouchPhaseCancelled) holding=YES;
+  [[NSNotificationCenter defaultCenter] postNotificationName:@"HAMiniTouch" object:@(holding)];
+ }
 }
 @end
 
@@ -571,6 +666,16 @@ static UILabel *makeLabel(UIView *parent,CGRect frame,NSString *text,CGFloat siz
 @property(nonatomic,strong) Root *root;
 @end
 @implementation App
+-(void)applicationWillResignActive:(UIApplication*)app{
+ [self.root wake];
+ [self.root.idleTimer invalidate];
+ app.idleTimerDisabled=NO;
+}
+-(void)applicationDidBecomeActive:(UIApplication*)app{
+ app.idleTimerDisabled=[prefs() boolForKey:@"panel"];
+ self.root.holding=NO;
+ [self.root armIdle];
+}
 -(BOOL)application:(UIApplication*)app didFinishLaunchingWithOptions:(NSDictionary*)opts{
  self.window=[[TouchWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
  self.root=[[Root alloc] init];

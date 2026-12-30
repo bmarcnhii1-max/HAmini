@@ -5,7 +5,9 @@ with ZipFile("build/HAmini.ipa") as archive:
     assert archive.testzip() is None
     root="Payload/HAmini.app/"
     info=plistlib.loads(archive.read(root+"Info.plist"))
-    assert sorted(info["UIDeviceFamily"])==[1,2]
+    assert info["UIDeviceFamily"]==[2]
+    assert set(info["UISupportedInterfaceOrientations"])=={"UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"}
+    assert b"standbySchedule" in archive.read(root+"HAmini")
     assert info["MinimumOSVersion"]=="5.0"
     b=archive.read(root+"HAmini")
     strings=json.loads(archive.read(root+"local.json"))
