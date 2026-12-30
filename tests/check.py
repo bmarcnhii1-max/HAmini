@@ -11,6 +11,8 @@ with ZipFile("build/HAmini.ipa") as archive:
     assert b"standbySchedule" in archive.read(root+"HAmini")
     assert info["MinimumOSVersion"]=="5.0"
     b=archive.read(root+"HAmini")
+    for marker in (b"/api/template", b"area_name(", b"device_id(", b"titleForHeaderInSection:"):
+        assert marker in b,marker
     for marker in (b"temperature_unit", b"sbStats", b"humidity"):
         assert marker in b, marker
     for marker in (b"SecItemAdd", b"SecItemUpdate", b"SecItemCopyMatching", b"SecItemDelete",

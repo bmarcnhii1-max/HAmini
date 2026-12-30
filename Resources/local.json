@@ -1,6 +1,7 @@
 {
  "_meta": {"primary": "ru", "dateLocale": "ru_RU"},
  "ru": {
+  "noRoom":"Без комнаты","unbound":"Без устройства",
   "reconnect":"Нет связи. Повторяю подключение…","expiredSession":"Войдите заново через настройки","connecting":"Подключение…",
   "noData":"Нет свежих данных","storageError":"Не удалось изменить сохранённый вход. Проверьте доступ к связке ключей.",
   "retryState":"Обновляю данные. Повторите команду после обновления.",
@@ -24,6 +25,7 @@
   "room_living": "Гостиная", "room_kitchen": "Кухня", "room_hall": "Прихожая"
  },
  "en": {
+  "noRoom":"No room","unbound":"No device",
   "reconnect":"Offline. Reconnecting…","expiredSession":"Sign in again from Settings","connecting":"Connecting…",
   "noData":"No recent data","storageError":"Could not update the saved login. Check Keychain access.",
   "retryState":"Refreshing states. Retry after the update.",

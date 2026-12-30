@@ -59,6 +59,7 @@ static UIImage *tabIcon(int index){
 }
 
 @interface Device : NSObject
+@property(nonatomic,copy) NSString *deviceID,*deviceName;
 @property(nonatomic,copy) NSString *ident,*nameKey,*roomKey,*kind,*value,*detail;
 @property(nonatomic) BOOL toggleable;
 @end
@@ -154,6 +155,7 @@ static NSArray *schedule(void){
 @property(nonatomic,strong) UITableView *table;
 @property(nonatomic,strong) UISearchBar *search;
 @property(nonatomic,copy) NSString *filter;
+@property(nonatomic,strong) NSArray *sections;
 @end
 
 @implementation Root
@@ -413,6 +415,8 @@ static NSArray *schedule(void){
  vc.view.backgroundColor=cBg();
  self.search=[[UISearchBar alloc] initWithFrame:CGRectMake(0,0,self.view.bounds.size.width,44)];
  self.search.delegate=self;
+ self.search.text=self.filter;
+ self.sections=nil;
  self.search.placeholder=word(@"search");
  [vc.view addSubview:self.search];
  self.table=[[UITableView alloc] initWithFrame:CGRectMake(0,44,self.view.bounds.size.width,self.view.bounds.size.height-44) style:UITableViewStylePlain];
@@ -422,23 +426,43 @@ static NSArray *schedule(void){
  [vc.view addSubview:self.table];
  return vc;
 }
--(NSArray*)filteredDevices{
- if(!self.filter.length) return self.devices;
+-(void)groupDevices{
+ NSMutableDictionary *groups=[NSMutableDictionary dictionary];
  NSMutableArray *out=[NSMutableArray array];
  for(Device *d in self.devices){
-  NSString *hay=[NSString stringWithFormat:@"%@ %@ %@",word(d.nameKey),word(d.roomKey),d.ident];
-  if([hay rangeOfString:self.filter options:NSCaseInsensitiveSearch].location!=NSNotFound) [out addObject:d];
+  NSString *room=self.session?(d.roomKey.length?d.roomKey:word(@"noRoom")):word(d.roomKey);
+  NSString *name=d.deviceName.length?d.deviceName:(d.deviceID.length?d.nameKey:word(@"unbound"));
+  NSString *hay=[NSString stringWithFormat:@"%@ %@ %@ %@",self.session?d.nameKey:word(d.nameKey),room,name,d.ident];
+  if(self.filter.length&&[hay rangeOfString:self.filter options:NSCaseInsensitiveSearch].location==NSNotFound)continue;
+  NSArray *key=@[room,d.deviceID?:@""];
+  NSMutableArray *items=[groups objectForKey:key];
+  if(!items){
+   items=[NSMutableArray array];[groups setObject:items forKey:key];
+   NSString *title=self.session?[NSString stringWithFormat:@"%@ · %@",room,name]:room;
+   [out addObject:@[title,items]];
+  }
+  [items addObject:d];
  }
- return out;
+ [out sortUsingComparator:^NSComparisonResult(NSArray *a,NSArray *b){
+  return [[a objectAtIndex:0] localizedCaseInsensitiveCompare:[b objectAtIndex:0]];
+ }];
+ self.sections=out;
 }
--(NSInteger)tableView:(UITableView*)t numberOfRowsInSection:(NSInteger)s{return [self filteredDevices].count;}
+-(NSInteger)numberOfSectionsInTableView:(UITableView*)t{
+ [self groupDevices];return self.sections.count;
+}
+-(NSString*)tableView:(UITableView*)t titleForHeaderInSection:(NSInteger)s{
+ return [[self.sections objectAtIndex:s] objectAtIndex:0];
+}
+-(NSArray*)itemsAt:(NSInteger)s{return [[self.sections objectAtIndex:s] objectAtIndex:1];}
+-(NSInteger)tableView:(UITableView*)t numberOfRowsInSection:(NSInteger)s{return [self itemsAt:s].count;}
 -(UITableViewCell*)tableView:(UITableView*)t cellForRowAtIndexPath:(NSIndexPath*)ip{
  static NSString *cid=@"dev";
  UITableViewCell *cell=[t dequeueReusableCellWithIdentifier:cid];
  if(!cell) cell=[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:cid];
- Device *d=[[self filteredDevices] objectAtIndex:ip.row];
- cell.textLabel.text=word(d.nameKey);
- cell.detailTextLabel.text=[NSString stringWithFormat:@"%@ · %@",word(d.roomKey),[self displayValue:d]];
+ Device *d=[[self itemsAt:ip.section] objectAtIndex:ip.row];
+ cell.textLabel.text=self.session?d.nameKey:word(d.nameKey);
+ cell.detailTextLabel.text=[NSString stringWithFormat:@"%@ · %@",[self displayValue:d],d.ident];
  cell.backgroundColor=cCard();
  cell.textLabel.textColor=cInk();
  cell.detailTextLabel.textColor=cMuted();
@@ -448,7 +472,7 @@ static NSArray *schedule(void){
 }
 -(void)tableView:(UITableView*)t didSelectRowAtIndexPath:(NSIndexPath*)ip{
  [t deselectRowAtIndexPath:ip animated:YES];
- Device *d=[[self filteredDevices] objectAtIndex:ip.row];
+ Device *d=[[self itemsAt:ip.section] objectAtIndex:ip.row];
  NSMutableArray *favs=favorites();
  if([favs containsObject:d.ident]) [favs removeObject:d.ident]; else [favs addObject:d.ident];
  saveFavorites(favs);

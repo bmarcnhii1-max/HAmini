@@ -1,4 +1,5 @@
 #import "../build/YKWebView.h"
+#import "Catalog.h"
 #include <dlfcn.h>
 
 static NSString *encodeField(NSString *value){
@@ -50,6 +51,9 @@ static BOOL validSecret(id s){
 @property(nonatomic,copy) void (^loaded)(NSMutableArray *);
 @property(nonatomic,strong) Device *command;
 @property(nonatomic,strong) NSDate *updated;
+@property(nonatomic,strong) NSDate *catalogAttempt;
+@property(nonatomic,strong) NSDictionary *catalog;
+@property(nonatomic) BOOL readingCatalog;
 @end
 
 @implementation Login
@@ -131,6 +135,11 @@ static BOOL validSecret(id s){
  self.address.enabled=YES;self.secret.enabled=YES;
 }
 -(void)fail{
+ if(self.readingCatalog){
+  self.readingCatalog=NO;
+  [self.request cancel];self.request=nil;self.bytes=nil;
+  [self fetch:nil];return;
+ }
  if(self.active||self.updated){
   [self.request cancel];self.request=nil;self.bytes=nil;self.command=nil;
   if(self.offline)return;
@@ -201,6 +210,9 @@ static BOOL validSecret(id s){
  }
  if(!form&&!self.bearer){[self fail];return;}
  NSString *path=form?@"/auth/token":@"/api/states";
+ if(!form&&!self.command&&(!self.catalogAttempt||self.catalogAttempt.timeIntervalSinceNow < -300)){
+  self.catalogAttempt=[NSDate date];self.readingCatalog=YES;path=@"/api/template";
+ }
  if(!form&&self.command)path=[NSString stringWithFormat:@"/api/services/%@/%@",self.command.kind,[self.command.value isEqual:@"on"]?@"turn_off":@"turn_on"];
  NSURL *url=[NSURL URLWithString:path relativeToURL:[NSURL URLWithString:self.origin]];
  NSMutableURLRequest *r=[NSMutableURLRequest requestWithURL:url.absoluteURL cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:25];
@@ -209,7 +221,11 @@ static BOOL validSecret(id s){
   r.HTTPMethod=@"POST";r.HTTPBody=[form dataUsingEncoding:NSUTF8StringEncoding];
   [r setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];
  }else [r setValue:[@"Bearer " stringByAppendingString:self.bearer] forHTTPHeaderField:@"Authorization"];
- if(!form&&self.command){
+ if(self.readingCatalog){
+  r.timeoutInterval=8;r.HTTPMethod=@"POST";
+  [r setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+  r.HTTPBody=[NSJSONSerialization dataWithJSONObject:@{@"template":catalogTemplate} options:0 error:NULL];
+ }else if(!form&&self.command){
   r.HTTPMethod=@"POST";
   [r setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
   r.HTTPBody=[NSJSONSerialization dataWithJSONObject:@{@"entity_id":self.command.ident} options:0 error:NULL];
@@ -227,6 +243,7 @@ static BOOL validSecret(id s){
  if(c!=self.request)return;
  NSInteger status=[(NSHTTPURLResponse*)r statusCode];
  if(status==200)return;
+ if(self.readingCatalog){[self fail];return;}
  if(status==401&&self.bearer&&self.refresh&&!self.renewed&&!self.command){
   [c cancel];self.request=nil;self.bytes=nil;self.bearer=nil;
   [self fetch:nil];return;
@@ -244,6 +261,17 @@ static BOOL validSecret(id s){
  if(c!=self.request)return;
  id json=[NSJSONSerialization JSONObjectWithData:self.bytes options:0 error:NULL];
  self.request=nil;self.bytes=nil;
+ if(self.readingCatalog){
+  self.readingCatalog=NO;
+  NSMutableDictionary *map=[NSMutableDictionary dictionary];
+  if([json isKindOfClass:NSArray.class])for(id row in json){
+   if(![row isKindOfClass:NSArray.class]||[row count]!=4)continue;
+   id key=[row objectAtIndex:0];
+   if([key isKindOfClass:NSString.class])[map setObject:row forKey:key];
+  }
+  if(map.count)self.catalog=map;
+  [self fetch:nil];return;
+ }
  if(!self.bearer&&[json isKindOfClass:NSDictionary.class]){
   id token=[json objectForKey:@"access_token"];
   if(validSecret(token)){
@@ -273,7 +301,12 @@ static BOOL validSecret(id s){
    id value=[item objectForKey:@"state"],unit=[attr objectForKey:@"unit_of_measurement"];
    if(parts.count!=2||![value isKindOfClass:NSString.class])continue;
    Device *d=[Device new];d.ident=ident;d.kind=[parts objectAtIndex:0];
-   d.nameKey=name;d.roomKey=ident;d.value=value;
+   d.nameKey=name;d.value=value;
+   NSArray *meta=[self.catalog objectForKey:ident];
+   id group=[meta objectAtIndex:1],label=[meta objectAtIndex:2],room=[meta objectAtIndex:3];
+   if([group isKindOfClass:NSString.class])d.deviceID=group;
+   if([label isKindOfClass:NSString.class])d.deviceName=label;
+   if([room isKindOfClass:NSString.class])d.roomKey=room;
    d.detail=[unit isKindOfClass:NSString.class]?unit:@"";
    if([d.kind isEqual:@"weather"]&&![value isEqual:@"unavailable"]&&![value isEqual:@"unknown"]){
     id temp=[attr objectForKey:@"temperature"],scale=[attr objectForKey:@"temperature_unit"],humidity=[attr objectForKey:@"humidity"];
