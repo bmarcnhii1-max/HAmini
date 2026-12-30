@@ -15,7 +15,7 @@ with ZipFile("build/HAmini.ipa") as archive:
         assert bad not in b,bad
     for icon in info["CFBundleIconFiles"]:
         assert archive.read(root+icon).startswith(b"\x89PNG")
-    for marker in (b"config/device_registry/list",b"config/entity_registry/list",b"config/area_registry/list",b"state_changed"):
+    for marker in (b"config/device_registry/list",b"config/entity_registry/list",b"config/area_registry/list",b"state_changed",b"lovelace/dashboards/list",b"lovelace/config"):
         assert marker in b,marker
     for marker in (b"/api/template", b"area_name(", b"device_id(", b"viewForHeaderInSection:"):
         assert marker in b,marker
@@ -29,7 +29,7 @@ with ZipFile("build/HAmini.ipa") as archive:
     assert set(strings)=={"_meta",primary,"en"}
     assert strings[primary].keys()==strings["en"].keys()
     for locale in (primary,"en"):
-        for key in ("reconnect","expiredSession","connecting"):
+        for key in ("reconnect","expiredSession","connecting","importDashboard","noDashCards","dashboard"):
             assert strings[locale].get(key),key
     assert b"setImage:" in b, "no tab images"
     for item in ("Frameworks/libyoko.dylib","icudtl.dat","content_shell.pak","NOTICE","LICENSE-Chromium","Chromium-credits.html"):

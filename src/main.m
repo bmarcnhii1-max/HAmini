@@ -160,7 +160,103 @@ static NSArray *schedule(void){
 @property(nonatomic,strong) UISearchBar *search;
 @property(nonatomic,copy) NSString *filter;
 @property(nonatomic,strong) NSArray *sections;
+@property(nonatomic,strong) NSDictionary *dashboard;
+@property(nonatomic) NSInteger dashView;
+@property(nonatomic) BOOL showDash;
 @end
+#import "DashPicker.h"
+
+static BOOL haEntityLike(id value){
+ if(![value isKindOfClass:[NSString class]])return NO;
+ NSString *s=value;
+ if(s.length<3||s.length>120)return NO;
+ unichar first=[s characterAtIndex:0];
+ if(first<'a'||first>'z')return NO;
+ NSRange dot=[s rangeOfString:@"."];
+ if(dot.location==NSNotFound||dot.location==0||dot.location==s.length-1)return NO;
+ if([s rangeOfString:@"." options:0 range:NSMakeRange(dot.location+1,s.length-dot.location-1)].location!=NSNotFound)return NO;
+ NSCharacterSet *ok=[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyz0123456789_"];
+ for(NSUInteger i=0;i<s.length;i++){
+  if(i==dot.location)continue;
+  if(![ok characterIsMember:[s characterAtIndex:i]])return NO;
+ }
+ return YES;
+}
+static void haAddEntity(NSMutableArray *out,NSString *ident,NSString *name){
+ if(!haEntityLike(ident))return;
+ for(NSDictionary *entry in out)if([[entry objectForKey:@"id"] isEqual:ident])return;
+ [out addObject:@{@"id":ident,@"name":name?:@""}];
+}
+static void haScanEntities(id value,NSMutableArray *out,NSInteger depth){
+ if(depth>10||!value)return;
+ if([value isKindOfClass:[NSString class]]){
+  if(haEntityLike(value)&&![out containsObject:value])[out addObject:value];
+ }else if([value isKindOfClass:[NSArray class]]){
+  for(id item in value)haScanEntities(item,out,depth+1);
+ }else if([value isKindOfClass:[NSDictionary class]]){
+  for(id key in value)haScanEntities([value objectForKey:key],out,depth+1);
+ }
+}
+static void haEntriesFrom(id value,NSMutableArray *out){
+ if([value isKindOfClass:[NSString class]]){
+  haAddEntity(out,value,@"");
+ }else if([value isKindOfClass:[NSArray class]]){
+  for(id item in value)haEntriesFrom(item,out);
+ }else if([value isKindOfClass:[NSDictionary class]]){
+  id entity=[value objectForKey:@"entity"];
+  if(haEntityLike(entity)){
+   id name=[value objectForKey:@"name"];
+   haAddEntity(out,entity,[name isKindOfClass:[NSString class]]?name:@"");
+  }
+  id nested=[value objectForKey:@"entities"];
+  if(nested)haEntriesFrom(nested,out);
+ }
+}
+static void haNormalizeCards(NSArray *cards,NSInteger depth,NSMutableArray *out){
+ if(depth>4||![cards isKindOfClass:[NSArray class]])return;
+ for(id raw in cards){
+  if(out.count>=120)break;
+  if(![raw isKindOfClass:[NSDictionary class]])continue;
+  NSDictionary *card=raw;
+  id rawType=[card objectForKey:@"type"];
+  NSString *type=[rawType isKindOfClass:[NSString class]]?[rawType lowercaseString]:@"";
+  if([@[@"vertical-stack",@"horizontal-stack",@"grid"] containsObject:type]){
+   haNormalizeCards([card objectForKey:@"cards"],depth+1,out);continue;
+  }
+  if([type isEqual:@"conditional"]){
+   id child=[card objectForKey:@"card"];
+   if([child isKindOfClass:[NSDictionary class]])haNormalizeCards(@[child],depth+1,out);
+   continue;
+  }
+  if([type isEqual:@"markdown"]||[type isEqual:@"heading"]||[type isEqual:@"title"]){
+   id content=[card objectForKey:@"content"];
+   if(!content)content=[card objectForKey:@"heading"];
+   if(!content)content=[card objectForKey:@"text"];
+   if([content isKindOfClass:[NSString class]]&&[content length])[out addObject:@{@"kind":@"text",@"text":content}];
+   continue;
+  }
+  if([type isEqual:@"divider"])continue;
+  NSMutableArray *entries=[NSMutableArray array];
+  haEntriesFrom(card,entries);
+  if([card objectForKey:@"entities"])haEntriesFrom([card objectForKey:@"entities"],entries);
+  id rawTitle=[card objectForKey:@"title"];
+  NSString *title=[rawTitle isKindOfClass:[NSString class]]?rawTitle:@"";
+  if(entries.count==1){
+   id singleName=[card objectForKey:@"name"];
+   if([singleName isKindOfClass:[NSString class]]&&[singleName length]){
+    NSMutableDictionary *entry=[[entries objectAtIndex:0] mutableCopy];
+    [entry setObject:singleName forKey:@"name"];[entries replaceObjectAtIndex:0 withObject:entry];
+   }
+  }
+  if(entries.count){
+   [out addObject:@{@"kind":entries.count<=4?@"tiles":@"list",@"title":title,@"entries":entries}];continue;
+  }
+  NSMutableArray *found=[NSMutableArray array];
+  haScanEntities(card,found,0);
+  for(NSString *ident in found){if(entries.count>=12)break;haAddEntity(entries,ident,@"");}
+  if(entries.count)[out addObject:@{@"kind":entries.count<=4?@"tiles":@"list",@"title":title,@"entries":entries}];
+ }
+}
 
 @implementation Root
 -(BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)o{
@@ -333,9 +429,26 @@ static NSArray *schedule(void){
  UILabel *status=makeLabel(vc.view,CGRectMake(16,44,bounds.size.width-32,20),[NSString stringWithFormat:@"%@  ·  %lu",word(@"entities"),(unsigned long)self.session.liveCount],14,cMuted());
  status.tag=9002;status.adjustsFontSizeToFitWidth=YES;
  if(self.session&&!self.session.updated)status.text=word(@"connecting");
- UIScrollView *scroll=[[UIScrollView alloc] initWithFrame:CGRectMake(0,68,bounds.size.width,bounds.size.height-68)];
+ CGFloat top=68;
+ if(self.session&&self.dashboard){
+  NSArray *items=[NSArray arrayWithObjects:word(@"favorites"),[self dashboardLabel],nil];
+  UISegmentedControl *mode=[[UISegmentedControl alloc] initWithItems:items];
+  mode.frame=CGRectMake(16,68,bounds.size.width-32,32);
+  mode.autoresizingMask=UIViewAutoresizingFlexibleWidth;
+  if([mode respondsToSelector:@selector(setTitleTextAttributes:forState:)])[mode setTitleTextAttributes:@{UITextAttributeFont:[UIFont systemFontOfSize:12]} forState:UIControlStateNormal];
+  mode.selectedSegmentIndex=self.showDash?1:0;
+  mode.tag=3100;
+  [mode addTarget:self action:@selector(dashModeChanged:) forControlEvents:UIControlEventValueChanged];
+  [vc.view addSubview:mode];
+  top=110;
+ }
+ UIScrollView *scroll=[[UIScrollView alloc] initWithFrame:CGRectMake(0,top,bounds.size.width,bounds.size.height-top)];
  scroll.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
  [vc.view addSubview:scroll];
+ if(self.session&&self.dashboard&&self.showDash){
+  [self renderDashboard:scroll width:bounds.size.width];
+  return vc;
+ }
  int cols=columns((int)bounds.size.width);
  CGFloat margin=16,gap=12;
  NSArray *favs=favorites();
@@ -378,6 +491,157 @@ static NSArray *schedule(void){
  [add addTarget:self action:@selector(openList) forControlEvents:UIControlEventTouchUpInside];
  [scroll addSubview:add];scroll.contentSize=CGSizeMake(bounds.size.width,y+68);
  return vc;
+}
+-(NSString*)dashboardLabel{
+ NSString *title=[self.dashboard objectForKey:@"title"];
+ if(![title isKindOfClass:NSString.class]||!title.length)return word(@"dashboard");
+ if(title.length>20)return [[title substringToIndex:18] stringByAppendingString:@"…"];
+ return title;
+}
+-(void)dashModeChanged:(UISegmentedControl*)seg{
+ if(!self.session||!self.dashboard)return;
+ self.showDash=seg.selectedSegmentIndex==1;
+ [prefs() setBool:self.showDash forKey:[self dashShowKey]];[prefs() synchronize];
+ [self refreshHome];
+}
+-(void)dashViewChanged:(UISegmentedControl*)seg{
+ self.dashView=seg.selectedSegmentIndex;
+ [self refreshHome];
+}
+-(Device*)deviceForID:(NSString*)ident{
+ for(Device *d in self.devices)if([d.ident isEqualToString:ident])return d;
+ return nil;
+}
+-(UIImage*)dashIcon:(Device*)d ident:(NSString*)ident{
+ if(d)return deviceIcon(d);
+ Device *fallback=[Device new];fallback.ident=ident;fallback.kind=[[ident componentsSeparatedByString:@"."] objectAtIndex:0];fallback.value=@"";fallback.nameKey=ident;
+ return deviceIcon(fallback);
+}
+-(CGFloat)renderDashTiles:(NSArray*)entries y:(CGFloat)y width:(CGFloat)width parent:(UIScrollView*)scroll{
+ int cols=entries.count==1?1:columns((int)width);
+ CGFloat margin=16,gap=12;
+ CGFloat tw=floor((width-2*margin-gap*(cols-1))/cols),th=96;
+ int idx=0;
+ for(NSDictionary *entry in entries){
+  NSString *ident=[entry objectForKey:@"id"];
+  NSString *override=[entry objectForKey:@"name"];
+  Device *d=[self deviceForID:ident];
+  NSString *name=override.length?override:(d?d.nameKey:ident);
+  NSString *reading=d?[self displayValue:d]:word(@"unavailable");
+  BOOL on=d&&[d.value isEqualToString:@"on"];
+  UIButton *tile=[UIButton buttonWithType:UIButtonTypeCustom];
+  tile.frame=CGRectMake(margin+(idx%cols)*(tw+gap),y+(idx/cols)*(th+gap),tw,th);
+  tile.backgroundColor=on?(darkTheme()?col(0x203448):col(0xe1f1ff)):cCard();
+  tile.layer.cornerRadius=12;tile.layer.borderWidth=.5;tile.layer.borderColor=cStroke().CGColor;
+  if(d){
+   tile.tag=1000+(int)[self.devices indexOfObject:d];
+   [tile addTarget:self action:@selector(tileTap:) forControlEvents:UIControlEventTouchUpInside];
+  }else tile.enabled=NO;
+  UIImageView *icon=[[UIImageView alloc]initWithImage:[self dashIcon:d ident:ident]];
+  icon.frame=CGRectMake(12,10,26,26);[tile addSubview:icon];
+  UILabel *nm=makeLabel(tile,CGRectMake(44,8,tw-54,34),name,13,cMuted());
+  nm.numberOfLines=2;
+  UILabel *val=makeLabel(tile,CGRectMake(12,48,tw-24,36),reading,17,[d.value isEqualToString:@"off"]?cInk():(on?cAccent():cInk()));
+  val.font=[UIFont boldSystemFontOfSize:17];val.adjustsFontSizeToFitWidth=YES;val.minimumFontSize=10;val.numberOfLines=2;
+  [scroll addSubview:tile];
+  idx++;
+ }
+ return y+((idx+cols-1)/cols)*(th+gap);
+}
+-(CGFloat)renderDashList:(NSArray*)entries y:(CGFloat)y width:(CGFloat)width parent:(UIScrollView*)scroll{
+ for(NSDictionary *entry in entries){
+  NSString *ident=[entry objectForKey:@"id"];
+  NSString *override=[entry objectForKey:@"name"];
+  Device *d=[self deviceForID:ident];
+  NSString *name=override.length?override:(d?d.nameKey:ident);
+  NSString *reading=d?[self displayValue:d]:word(@"unavailable");
+  UIButton *row=[UIButton buttonWithType:UIButtonTypeCustom];
+  row.frame=CGRectMake(16,y,width-32,60);
+  row.backgroundColor=cCard();row.layer.cornerRadius=10;row.layer.borderWidth=.5;row.layer.borderColor=cStroke().CGColor;
+  if(d){
+   row.tag=1000+(int)[self.devices indexOfObject:d];
+   [row addTarget:self action:@selector(tileTap:) forControlEvents:UIControlEventTouchUpInside];
+  }else row.enabled=NO;
+  UIImageView *icon=[[UIImageView alloc]initWithImage:[self dashIcon:d ident:ident]];
+  icon.frame=CGRectMake(12,16,26,26);icon.userInteractionEnabled=NO;[row addSubview:icon];
+  UILabel *nm=makeLabel(row,CGRectMake(50,6,width-112,22),name,15,cInk());nm.userInteractionEnabled=NO;
+  UILabel *val=makeLabel(row,CGRectMake(50,28,width-112,22),reading,14,cMuted());val.userInteractionEnabled=NO;val.adjustsFontSizeToFitWidth=YES;val.minimumFontSize=11;
+  [scroll addSubview:row];
+  y+=68;
+ }
+ return y;
+}
+-(CGFloat)renderDashText:(NSDictionary*)card y:(CGFloat)y width:(CGFloat)width parent:(UIScrollView*)scroll{
+ NSString *text=[card objectForKey:@"text"];
+ if(![text isKindOfClass:NSString.class]||!text.length)return y;
+ if(text.length>900)text=[[text substringToIndex:900] stringByAppendingString:@"…"];
+ text=[text stringByReplacingOccurrencesOfString:@"<br>" withString:@"\n"];
+ text=[text stringByReplacingOccurrencesOfString:@"<br/>" withString:@"\n"];
+ UIFont *font=[UIFont systemFontOfSize:15];
+ CGSize size=[text sizeWithFont:font constrainedToSize:CGSizeMake(width-64,180) lineBreakMode:NSLineBreakByWordWrapping];
+ CGFloat h=MAX(48,size.height+28);
+ UIView *box=[[UIView alloc]initWithFrame:CGRectMake(16,y,width-32,h)];
+ box.backgroundColor=cCard();box.layer.cornerRadius=12;box.layer.borderWidth=.5;box.layer.borderColor=cStroke().CGColor;
+ UILabel *label=makeLabel(box,CGRectMake(14,12,width-60,h-24),text,15,cInk());
+ label.font=font;label.numberOfLines=0;
+ [scroll addSubview:box];
+ return y+h+12;
+}
+-(void)renderDashboard:(UIScrollView*)scroll width:(CGFloat)width{
+ NSDictionary *config=[self.dashboard objectForKey:@"config"];
+ NSArray *views=[config isKindOfClass:[NSDictionary class]]?[config objectForKey:@"views"]:nil;
+ if(![views isKindOfClass:[NSArray class]]||!views.count){
+  makeLabel(scroll,CGRectMake(16,24,width-32,60),word(@"noDashCards"),15,cMuted());
+  scroll.contentSize=CGSizeMake(width,120);return;
+ }
+ if(self.dashView<0||(NSUInteger)self.dashView>=views.count)self.dashView=0;
+ NSDictionary *view=[views objectAtIndex:self.dashView];
+ if(![view isKindOfClass:[NSDictionary class]])view=@{};
+ CGFloat y=8;
+ if(views.count>1){
+  NSMutableArray *titles=[NSMutableArray array];
+  for(NSDictionary *item in views){
+   NSString *title=[item isKindOfClass:[NSDictionary class]]?[item objectForKey:@"title"]:nil;
+   if(![title isKindOfClass:NSString.class]||!title.length)title=[NSString stringWithFormat:@"%lu",(unsigned long)titles.count+1];
+   [titles addObject:title];
+  }
+  UISegmentedControl *seg=[[UISegmentedControl alloc]initWithItems:titles];
+  seg.frame=CGRectMake(16,4,width-32,30);
+  seg.selectedSegmentIndex=self.dashView;seg.tag=3101;
+  [seg addTarget:self action:@selector(dashViewChanged:) forControlEvents:UIControlEventValueChanged];
+  [scroll addSubview:seg];y=44;
+ }
+ NSMutableArray *cards=[NSMutableArray array];
+ id rawCards=[view objectForKey:@"cards"];
+ if([rawCards isKindOfClass:[NSArray class]])haNormalizeCards(rawCards,0,cards);
+ id sections=[view objectForKey:@"sections"];
+ if([sections isKindOfClass:[NSArray class]])for(id section in sections){
+  if(![section isKindOfClass:[NSDictionary class]])continue;
+  id sectionCards=[section objectForKey:@"cards"];
+  if([sectionCards isKindOfClass:[NSArray class]])haNormalizeCards(sectionCards,1,cards);
+ }
+ if(!cards.count){
+  makeLabel(scroll,CGRectMake(16,y+12,width-32,60),word(@"noDashCards"),15,cMuted());
+  scroll.contentSize=CGSizeMake(width,y+100);return;
+ }
+ for(NSDictionary *card in cards){
+  if([card isKindOfClass:[NSDictionary class]]&&[[card objectForKey:@"kind"] isEqual:@"text"]){
+   y=[self renderDashText:card y:y width:width parent:scroll];continue;
+  }
+  NSString *title=[card objectForKey:@"title"];
+  NSArray *entries=[card objectForKey:@"entries"];
+  if(![title isKindOfClass:NSString.class])title=@"";
+  if(![entries isKindOfClass:[NSArray class]]||!entries.count)continue;
+  if(title.length){
+   UILabel *label=makeLabel(scroll,CGRectMake(16,y,width-32,28),title,17,cInk());
+   label.font=[UIFont boldSystemFontOfSize:17];label.adjustsFontSizeToFitWidth=YES;label.minimumFontSize=13;
+   y+=30;
+  }
+  if(entries.count<=4)y=[self renderDashTiles:entries y:y width:width parent:scroll];
+  else y=[self renderDashList:entries y:y width:width parent:scroll];
+  y+=8;
+ }
+ scroll.contentSize=CGSizeMake(width,y+72);
 }
 -(NSString*)displayValue:(Device*)d{
  NSString *state=d.value;
@@ -484,11 +748,19 @@ static NSArray *schedule(void){
  cell.detailTextLabel.text=[NSString stringWithFormat:@"%@  ·  %@",[self displayValue:d],context];
  cell.detailTextLabel.font=[UIFont systemFontOfSize:13];
  cell.backgroundColor=cCard();cell.contentView.backgroundColor=cCard();
+ cell.backgroundView=[[UIView alloc]init];
+ cell.backgroundView.backgroundColor=cCard();
  cell.textLabel.backgroundColor=cell.detailTextLabel.backgroundColor=UIColor.clearColor;
  cell.textLabel.textColor=cInk();
  cell.detailTextLabel.textColor=cMuted();
  NSMutableArray *favs=favorites();
- cell.accessoryType=[favs containsObject:d.ident]?UITableViewCellAccessoryCheckmark:UITableViewCellAccessoryNone;
+ BOOL fav=[favs containsObject:d.ident];
+ if(fav){
+  UILabel *check=[[UILabel alloc]initWithFrame:CGRectMake(0,0,24,24)];
+  check.text=@"✓";check.font=[UIFont systemFontOfSize:20];check.textColor=cAccent();
+  check.textAlignment=NSTextAlignmentCenter;check.backgroundColor=UIColor.clearColor;
+  cell.accessoryView=check;
+ }else cell.accessoryView=nil;
  return cell;
 }
 -(void)tableView:(UITableView*)t didSelectRowAtIndexPath:(NSIndexPath*)ip{
@@ -543,13 +815,18 @@ static NSArray *schedule(void){
  [sb addTarget:self action:@selector(showStandby:) forControlEvents:UIControlEventTouchUpInside];
  [vc.view addSubview:sb];
  }
+ UIButton *imp=[UIButton buttonWithType:UIButtonTypeRoundedRect];
+ imp.frame=CGRectMake(16,hasStandby()?414:216,w-32,50);
+ [imp setTitle:word(self.dashboard?@"changeDashboard":@"importDashboard") forState:UIControlStateNormal];
+ [imp addTarget:self action:@selector(openDashPicker) forControlEvents:UIControlEventTouchUpInside];
+ [vc.view addSubview:imp];
  UIButton *reset=[UIButton buttonWithType:UIButtonTypeRoundedRect];
- reset.frame=CGRectMake(16,hasStandby()?282:216,w-32,50);
+ reset.frame=CGRectMake(16,282,w-32,50);
  [reset setTitle:word(@"resetOnboarding") forState:UIControlStateNormal];
  [reset addTarget:self action:@selector(resetOnboarding) forControlEvents:UIControlEventTouchUpInside];
  [vc.view addSubview:reset];
  UIButton *logout=[UIButton buttonWithType:UIButtonTypeRoundedRect];
- logout.frame=CGRectMake(16,hasStandby()?348:282,w-32,50);
+ logout.frame=CGRectMake(16,348,w-32,50);
  [logout setTitle:word(@"logout") forState:UIControlStateNormal];
  [logout addTarget:self action:@selector(logout) forControlEvents:UIControlEventTouchUpInside];
  [vc.view addSubview:logout];
@@ -612,11 +889,58 @@ static NSArray *schedule(void){
  [prefs() synchronize];
  [self rebuildTabs];
 }
+-(NSString*)dashDataKey{return self.session?[@"dashboard:" stringByAppendingString:self.session.origin]:nil;}
+-(NSString*)dashShowKey{return self.session?[@"showDash:" stringByAppendingString:self.session.origin]:nil;}
+-(void)loadDashboardForSession{
+ self.dashboard=nil;self.dashView=0;self.showDash=NO;
+ NSData *data=[prefs() objectForKey:[self dashDataKey]];
+ if(![data isKindOfClass:[NSData class]])return;
+ id record=[NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+ if(![record isKindOfClass:[NSDictionary class]])return;
+ id config=[record objectForKey:@"config"];
+ NSArray *views=[config isKindOfClass:[NSDictionary class]]?[config objectForKey:@"views"]:nil;
+ if(![views isKindOfClass:[NSArray class]]||!views.count)return;
+ self.dashboard=record;
+ self.showDash=[prefs() boolForKey:[self dashShowKey]];
+}
+-(void)saveImportedDashboard:(NSDictionary*)entry{
+ NSDictionary *config=[entry objectForKey:@"config"];
+ NSData *raw=config?[NSJSONSerialization dataWithJSONObject:config options:0 error:NULL]:nil;
+ if(!raw||raw.length>2*1024*1024){
+  [[[UIAlertView alloc]initWithTitle:word(@"importDashboard") message:word(@"importTooLarge") delegate:nil cancelButtonTitle:word(@"ok") otherButtonTitles:nil] show];return;
+ }
+ NSDictionary *record=@{@"title":[entry objectForKey:@"title"]?:@"",@"path":[entry objectForKey:@"path"]?:[NSNull null],@"config":config};
+ NSData *data=[NSJSONSerialization dataWithJSONObject:record options:0 error:NULL];
+ if(!data){return;}
+ [prefs() setObject:data forKey:[self dashDataKey]];
+ [prefs() setBool:YES forKey:[self dashShowKey]];
+ [prefs() synchronize];
+ self.dashboard=record;self.dashView=0;self.showDash=YES;
+ [self rebuildTabs];
+}
+-(void)openDashPicker{
+ if(!self.session)return;
+ DashPicker *picker=[DashPicker new];
+ picker.session=self.session;
+ UINavigationController *nav=[[UINavigationController alloc]initWithRootViewController:picker];
+ nav.modalPresentationStyle=UIModalPresentationFormSheet;
+ nav.navigationBar.tintColor=col(0x0965ad);
+ __weak Root *weakSelf=self;__weak UINavigationController *weakNav=nav;
+ picker.picked=^(NSDictionary *entry){
+  Root *me=weakSelf;if(!me)return;
+  [weakNav dismissViewControllerAnimated:YES completion:^{[me saveImportedDashboard:entry];}];
+ };
+ [self presentViewController:nav animated:YES completion:nil];
+}
 -(void)resetOnboarding{
+ NSString *dashKey=[self dashDataKey],*showKey=[self dashShowKey];
  if(self.session.active&&!forgetSession()){
   [[[UIAlertView alloc]initWithTitle:@"Keychain" message:word(@"storageError") delegate:nil cancelButtonTitle:word(@"ok") otherButtonTitles:nil] show];return;
  }
  [prefs() removeObjectForKey:@"liveLogin"];
+ if(dashKey)[prefs() removeObjectForKey:dashKey];
+ if(showKey)[prefs() removeObjectForKey:showKey];
+ self.dashboard=nil;self.showDash=NO;self.dashView=0;
  [self.session clear];self.session.loaded=nil;self.session=nil;liveKey=nil;
  self.devices=[NSMutableArray array];
  [prefs() setBool:NO forKey:@"onboarded"];
@@ -659,6 +983,7 @@ static NSArray *schedule(void){
    };
   }else [prefs() setBool:NO forKey:@"onboarded"];
  }
+ [self loadDashboardForSession];
  if(hasStandby()) [[UIDevice currentDevice] setBatteryMonitoringEnabled:YES];
  self.timeFmt=[self makeFmt:@"HH:mm" locale:@"en_US_POSIX"];
  NSDictionary *meta=[WORDS objectForKey:@"_meta"];
@@ -792,6 +1117,7 @@ static NSArray *schedule(void){
    [root.table reloadData];[root refreshHome];return;
   }
   root.session=client;
+  [root loadDashboardForSession];
   liveKey=[@"favorites:" stringByAppendingString:client.origin];
   [client dismissViewControllerAnimated:YES completion:^{[wizard next];}];
  };
@@ -800,7 +1126,7 @@ static NSArray *schedule(void){
 -(void)backStep{
  if(self.step==3&&self.root.session){
   [self.root.session clear];self.root.session.loaded=nil;self.root.session=nil;liveKey=nil;
-  self.root.devices=[NSMutableArray array];
+  self.root.dashboard=nil;self.root.showDash=NO;self.root.devices=[NSMutableArray array];
  }
  if(self.step>0){self.step--;}[self render];
 }

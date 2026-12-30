@@ -45,6 +45,10 @@ static BOOL validSecret(id s){
 @property(nonatomic,strong) NSMutableDictionary *registries;
 @property(nonatomic,strong) NSDictionary *registryMap;
 @property(nonatomic,strong) NSArray *extras;
+@property(nonatomic,strong) NSMutableDictionary *wsPending;
+@property(nonatomic,strong) NSMutableDictionary *wsMessages;
+@property(nonatomic) BOOL wsReady;
+@property(nonatomic) NSInteger wsCounter;
 @property(nonatomic) BOOL changed;
 @property(nonatomic) NSUInteger liveCount;
 @property(nonatomic,copy) NSString *refresh;
